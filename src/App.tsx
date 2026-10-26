@@ -1,3 +1,4 @@
+import { IOHistoryPanel } from "./IOHistoryPanel";
 import { useContextCommands } from '@aether/ui';
 import { useStudioApplications } from "@aether/session/applications";
 import { useHostedDocument } from '@aether/session/useHostedDocument';
@@ -12,6 +13,7 @@ import {
   WorkspaceSwitcher, WorkspaceFileBar, NewFileDialog,
   MenuButton,
   StudioWorkspace as WorkspaceShell,
+  standardAuxiliaryPanels,
   standardWorkspacePanels,
   WorkspaceRibbon,
   SidebarDesignMenu,
@@ -423,7 +425,7 @@ export default function App() {
             ]}
           />
         }
-        leftPanels={standardWorkspacePanels([
+        leftPanels={standardAuxiliaryPanels(standardWorkspacePanels([
           {
             id: "objects",
             title: "Objects",
@@ -432,19 +434,18 @@ export default function App() {
             content: objects,
           },
           {
-            id: "library",
-            title: "Components",
-            icon: <AetherIcon name="plus" />,
-            content: library,
-          },
-          {
             id: "agent",
             title: "Aether Agent",
             icon: <AetherIcon name="aether" />,
             content: agent,
           },
-        ], { features: "objects", advisor: "agent",  }, documentConnection).filter(panel=>panel.id!=="part-manager")}
+        ], { features: "objects", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-io.history-tab", history: <IOHistoryPanel past={history} present={project} future={future} writable={persistence.file?.writable !== false} onGoTo={index => {
+          const states = [...history, project, ...future];
+          if (persistence.file?.writable === false || !Number.isInteger(index) || index < 0 || index >= states.length) return;
+          setHistory(states.slice(0, index)); setProject(states[index]); setFuture(states.slice(index + 1)); setSelected(''); setRunning(false);
+        }}/> }), { advisor: "agent" })}
         rightPanels={[
+          { id: "library", title: "Components", icon: <AetherIcon name="plus"/>, content: library },
           {
             id: "properties",
             title: "Properties",
