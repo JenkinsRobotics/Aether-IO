@@ -228,7 +228,19 @@ export default function App() {
       (id === "select" && !wireMode) ||
       (id === "demo" && running),
   });
-  const goHome = () => { void (async()=>{if(hosted)await persistence.flush();window.history.replaceState(null,'',location.pathname);setProject(null);setDocumentIdentity(crypto.randomUUID());setRunning(false);})().catch(e=>setNotice(e.message)); };
+  const goHome = () => {
+    void (async () => {
+      if (hosted) {
+        await persistence.flush();
+        location.assign('/io/');
+        return;
+      }
+      window.history.replaceState(null, '', location.pathname);
+      setProject(null);
+      setDocumentIdentity(crypto.randomUUID());
+      setRunning(false);
+    })().catch(error => setNotice(error.message));
+  };
   const fileActions = <MenuButton label="Document controls" items={[
         { id: "undo", label: "Undo", icon: <AetherIcon name="undo" />, disabled: !history.length },
         { id: "redo", label: "Redo", icon: <AetherIcon name="redo" />, disabled: !future.length },
@@ -243,7 +255,7 @@ export default function App() {
         else command(id);
       }}><AetherIcon name="menu" /></MenuButton>;
   const header = (
-    <DocumentBar className="io-document-bar" defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "io", name: "Aether IO", onHome: event => { event.preventDefault(); goHome(); }, onSettings: () => setSettings(true) }} documentName={project?.name} viewControls={<>
+    <DocumentBar className="io-document-bar" defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "io", name: "Aether IO", onHome: event => { if(event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return; event.preventDefault(); goHome(); }, onSettings: () => setSettings(true) }} documentName={project?.name} viewControls={<>
       <div className="aui-studio-chrome-group">
         <StudioModeButton preset={preset} onChange={setPreset} />
         <SidebarDesignMenu value={sidebar} onChange={setSidebar} />
