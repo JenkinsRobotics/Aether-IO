@@ -1,3 +1,4 @@
+import { SaveRecoveryPanel } from '@aether/session/SaveRecoveryPanel';
 import { IOHistoryPanel } from "./IOHistoryPanel";
 import { useContextCommands } from '@aether/ui';
 import { useStudioApplications } from "@aether/session/applications";
@@ -295,6 +296,7 @@ export default function App() {
   if (!project)
     return (
       <div className="io-app aui-studio-app">
+        <SaveRecoveryPanel controller={persistence.guard} loading={!persistence.ready} error={persistence.state.message}/>
         <Home
           projects={projects}
           onOpen={open}
@@ -327,6 +329,7 @@ export default function App() {
   return (
     <div className="io-app aui-studio-app">
       {header}
+      <SaveRecoveryPanel controller={persistence.guard} loading={!persistence.ready} error={persistence.state.message}/>
       {creatingDocument&&<NewFileDialog title="New circuit" directory="My files" onClose={()=>setCreatingDocument(false)} onCreate={async name=>{
         if(hosted) await persistence.flush();
         open(createProject(name,true));setCreatingDocument(false);
