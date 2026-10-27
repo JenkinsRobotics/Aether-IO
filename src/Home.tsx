@@ -12,9 +12,8 @@ import {
   ApplicationWelcome,
   Button,
   ApplicationSidebar,
-  TextField,
   ApplicationHomeFrame,
-  ApplicationHomeHeader,
+  ApplicationSettings,
   type LaunchableApp,
   CircuitSymbol,
   type CircuitSymbolKind,
@@ -91,7 +90,7 @@ export function Home({
     },
   ];
   return (
-    <ApplicationHomeFrame design="studio" className="io-home" layout="header">
+    <ApplicationHomeFrame design="studio" className="io-home" layout="sidebar">
       {creating && <NewFileDialog title="New circuit" directory={folders.at(-1)?.name ?? "My files"} onClose={() => setCreating(null)} onCreate={async name => {
         const file = createDocument(name, creating.blank);
         const text = await file.text();
@@ -103,11 +102,8 @@ export function Home({
         } else localStorage.setItem(libraryKey, JSON.stringify([project, ...projects]));
         onCreated(project); setQuery(''); setView('files'); setSelected(new Set([project.id]));
       }} />}
-      <ApplicationHomeHeader design="studio" app="io" name="Aether IO" apps={apps} identity search={
-        <TextField aria-label="Search Aether IO files" placeholder="Search files and folders"
-          value={query} onChange={(e) => setQuery(e.target.value)} />
-      } />
-      <ApplicationSidebar brand={false} footer={<></>} settings id="io-home" name="Aether IO" homeUrl="/" apps={apps} currentApp="io" action={<Button primary onClick={()=>setCreating({blank:true})}><AetherIcon name="plus"/>Create new</Button>} sections={[{id:'library',items:[{id:'home',label:'Home',icon:'home',current:view==='home',onSelect:()=>{setView('home');setFolders([]);setSelected(new Set());}},{id:'files',label:'My files',icon:'folder',current:view==='files',onSelect:()=>{setView('files');setFolders([]);setSelected(new Set());}}]}]}/>
+      <ApplicationSettings name="Aether IO" />
+      <ApplicationSidebar variant="captioned" settings id="io-home" name="Aether IO" homeUrl="/" apps={apps} currentApp="io" action={<Button primary onClick={()=>setCreating({blank:true})}><AetherIcon name="plus"/>Create new</Button>} sections={[{id:'library',title:'Library',items:[{id:'home',label:'Home',icon:'home',current:view==='home',onSelect:()=>{setView('home');setFolders([]);setSelected(new Set());}},{id:'files',label:'My files',icon:'folder',current:view==='files',onSelect:()=>{setView('files');setFolders([]);setSelected(new Set());}}]}]}/>
       <main>{serverError&&<p role="alert">{serverError}</p>}
         {view === "home" && <>
         <ApplicationWelcome
