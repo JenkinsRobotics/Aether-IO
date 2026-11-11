@@ -11,6 +11,8 @@ ordinary `.aetherio` document. Agents never get arbitrary script or shell execut
 |---|---|---|
 | `io.document.inspect` | no | Summary, devices, wires, nets, placeable boards (`query`), or PCB parts/pads/unrouted |
 | `io.check.run` | no | Wiring/system checks + ERC for a sheet, or DRC for the PCB |
+| `io.review.run` | no | Design review: checks, ERC, decoupling, footprints/MPNs, DRC, routing, power budget |
+| `io.wire.renumber` | yes | Number wires by net from `start` (default 100) |
 | `io.export.text` | no | KiCad netlist, SPICE netlist or wire-list CSV (≤ 24 KiB) |
 | `io.device.add` / `update` / `remove` | yes | Place a library board, edit designator/title/value/position/view, delete |
 | `io.device.extend` | yes | Freeform-style quick connect: copy beside it, wired |
@@ -25,7 +27,7 @@ coordinates are 1/96 in; PCB coordinates are millimetres from the board's top-le
 
 Open the **Aether Agent** panel (left rail). With a provider connected in Studio →
 Plugins → My connections, the agent sees every command as `aether_io_*` plus undo and
-redo. Each command is one ordinary undo step. Ask and Plan modes only get the three
+redo. Each command is one ordinary undo step. Ask and Plan modes only get the four
 read-only commands. Live editor sharing to external agents is CAD/Map-only in the current
 session package.
 

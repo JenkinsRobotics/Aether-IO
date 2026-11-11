@@ -242,6 +242,41 @@ const catalogText = `[
   }
  },
  {
+  "id": "io.review.run",
+  "title": "Design review",
+  "description": "Release-readiness review of the whole document: sheet checks and ERC, decoupling capacitors on IC power pins, footprints and MPNs, PCB DRC and routing, and the power budget per rail. Read-only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   },
+   "required": [
+    "app",
+    "id"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
   "id": "io.device.add",
   "title": "Add device",
   "description": "Place a board from the library (use inspect section boards for ids) on a sheet. x/y in sheet units; omitted places it near the centre. Returns created device_id and tag. Undoable.",
@@ -1250,10 +1285,64 @@ const catalogText = `[
    "idempotentHint": false,
    "openWorldHint": false
   }
+ },
+ {
+  "id": "io.wire.renumber",
+  "title": "Number wires by net",
+  "description": "Number every wire on a sheet by net (all wires on one net share a number), starting at start (default 100). Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "start": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 99999
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
  }
 ]
 `;
-const SHEETS = {
+const SHEETS$1 = {
   letter: { w: 1056, h: 816, label: "Letter 11 × 8.5 in" },
   tabloid: { w: 1632, h: 1056, label: "Tabloid 17 × 11 in" },
   infinite: { w: 1632, h: 1056, label: "Infinite canvas" }
@@ -1538,7 +1627,42 @@ function describePin(d, key) {
   if (!dev || !p) return key;
   return `${dev.tag} ${p.number ? p.number + " " : ""}${p.label}`.trim();
 }
-const wireNumber = (d, id) => `W${d.wires.findIndex((w) => w.id === id) + 1}`;
+const wireNumber = (d, id) => {
+  const i = d.wires.findIndex((w) => w.id === id);
+  return d.wires[i]?.number || `W${i + 1}`;
+};
+function numberWiresByNet(d, start = 100) {
+  const net = nets(d), byNet = /* @__PURE__ */ new Map();
+  let next = start;
+  return { ...d, wires: d.wires.map((w) => {
+    const n = net.get(w.from) ?? -1;
+    if (!byNet.has(n)) byNet.set(n, String(next++));
+    return { ...w, number: byNet.get(n) };
+  }) };
+}
+function powerBudget(d) {
+  const net = nets(d), names = netNames(d, net), rails = /* @__PURE__ */ new Map();
+  for (const v of d.devices) {
+    const b = d.boards[v.board];
+    if (!b || b.style === "symbol" && labelNet(d, v) !== void 0) continue;
+    for (const p of b.pins) {
+      if (p.type !== "power" && p.dir !== "power-in" && p.dir !== "power-out") continue;
+      const n = net.get(pinKey(v.id, p.id));
+      if (n === void 0) continue;
+      const r = rails.get(n) ?? { net: names.get(n) ?? "?", supplymA: 0, loadmA: 0, suppliers: [], loads: [], unrated: [] };
+      rails.set(n, r);
+      if (r.suppliers.includes(v.tag) || r.loads.some((x) => x.tag === v.tag) || r.unrated.includes(v.tag)) continue;
+      if (b.part?.supplymA) {
+        r.supplymA += b.part.supplymA;
+        r.suppliers.push(v.tag);
+      } else if (b.part?.loadmA) {
+        r.loadmA += b.part.loadmA;
+        r.loads.push({ tag: v.tag, mA: b.part.loadmA });
+      } else r.unrated.push(v.tag);
+    }
+  }
+  return [...rails.values()].sort((a, b) => a.net.localeCompare(b.net));
+}
 function wireList(d) {
   const net = nets(d), names = netNames(d, net);
   return d.wires.map((w) => ({
@@ -2153,6 +2277,80 @@ function newSystemSheet() {
   d.sheet.title.title = "System diagram";
   return d;
 }
+const SHEETS = [["diagram", "Wiring"], ["schematic", "Schematic"], ["system", "System"]];
+function decoupling(d) {
+  const net = nets(d), out = [];
+  const groundNets = /* @__PURE__ */ new Set();
+  for (const v of d.devices) {
+    const b = d.boards[v.board];
+    if (!b) continue;
+    if (b.symbol === "ground") {
+      const n = net.get(pinKey(v.id, b.pins[0].id));
+      if (n !== void 0) groundNets.add(n);
+    }
+    for (const p of b.pins) if (p.type === "ground") {
+      const n = net.get(pinKey(v.id, p.id));
+      if (n !== void 0) groundNets.add(n);
+    }
+  }
+  const caps = d.devices.filter((v) => d.boards[v.board]?.symbol === "capacitor").map((v) => d.boards[v.board].pins.map((p) => net.get(pinKey(v.id, p.id))));
+  for (const v of d.devices) {
+    const b = d.boards[v.board];
+    if (!b || b.style !== "block") continue;
+    for (const p of b.pins) {
+      if (p.type !== "power" && p.dir !== "power-in") continue;
+      const n = net.get(pinKey(v.id, p.id));
+      if (n === void 0) continue;
+      if (!caps.some(([a, c]) => a === n && c !== void 0 && groundNets.has(c) || c === n && a !== void 0 && groundNets.has(a)))
+        out.push({ area: "Schematic", level: "warning", message: `${v.tag} ${p.label} has no decoupling capacitor to ground on its net.` });
+    }
+  }
+  return out;
+}
+function designReview(p) {
+  const out = [];
+  for (const [key, area] of SHEETS) {
+    const d = p[key];
+    if (!d?.devices.length) continue;
+    const findings = check(d);
+    for (const f of findings) out.push({ area, level: "warning", message: f.message });
+    if (!findings.length) out.push({ area, level: "pass", message: `${d.devices.length} devices and ${d.wires.length} wires pass the ${key === "schematic" ? "electrical rule checks" : "wiring checks"}.` });
+  }
+  const s = p.schematic ?? (p.pcb ? newSchematic(p) : void 0);
+  if (s?.devices.length) {
+    const dec = decoupling(s);
+    out.push(...dec);
+    if (!dec.length && s.devices.some((v) => s.boards[v.board]?.style === "block")) out.push({ area: "Schematic", level: "pass", message: "Every IC and module power pin has a decoupling capacitor." });
+    const parts = boardDevices(s);
+    const noMpn = parts.filter((v) => !s.boards[v.board]?.part?.mpn && !v.value);
+    if (noMpn.length) out.push({ area: "BOM", level: "info", message: `${noMpn.length} part${noMpn.length === 1 ? "" : "s"} without an MPN or value (${noMpn.slice(0, 6).map((v) => v.tag).join(", ")}${noMpn.length > 6 ? "…" : ""}); add them before ordering.` });
+    const noFootprint = parts.filter((v) => !s.boards[v.board]?.part?.footprint);
+    if (noFootprint.length) out.push({ area: "PCB", level: "info", message: `${noFootprint.length} part${noFootprint.length === 1 ? " uses" : "s use"} a generated footprint (${noFootprint.slice(0, 6).map((v) => v.tag).join(", ")}${noFootprint.length > 6 ? "…" : ""}); set a KiCad footprint in Components → Part data to be sure.` });
+  }
+  if (p.pcb && s) {
+    const v = drc(p.pcb, s), errors = v.filter((x) => x.level === "error");
+    for (const e of errors.slice(0, 20)) out.push({ area: "PCB", level: "error", message: e.message });
+    const unrouted = ratsnest(p.pcb, placedPads(p.pcb, s)).length;
+    if (unrouted) out.push({ area: "PCB", level: "warning", message: `${unrouted} connection${unrouted === 1 ? "" : "s"} still unrouted.` });
+    if (!errors.length && !unrouted) out.push({ area: "PCB", level: "pass", message: "DRC passes and every net is routed." });
+    const missing = boardDevices(s).filter((d) => !p.pcb.parts.some((x) => x.id === d.id));
+    if (missing.length) out.push({ area: "PCB", level: "warning", message: `${missing.length} schematic part${missing.length === 1 ? " is" : "s are"} not on the board yet; run Update from schematic.` });
+  }
+  const powered = s?.devices.length ? s : p.diagram;
+  if (powered) for (const r of powerBudget(powered)) {
+    if (!r.supplymA && !r.loadmA) continue;
+    const parts = `${r.loads.map((x) => `${x.tag} ${x.mA} mA`).join(", ")}${r.unrated.length ? `; unrated: ${r.unrated.join(", ")}` : ""}`;
+    if (!r.supplymA) out.push({ area: "Power", level: "info", message: `${r.net}: ${r.loadmA} mA of load (${parts}) and no rated supply on the rail.` });
+    else if (r.loadmA > r.supplymA) out.push({ area: "Power", level: "error", message: `${r.net} is over budget: ${r.loadmA} mA load on ${r.supplymA} mA supply (${parts}).` });
+    else {
+      const headroom = Math.round((1 - r.loadmA / r.supplymA) * 100);
+      out.push({ area: "Power", level: headroom < 20 ? "warning" : "pass", message: `${r.net}: ${r.loadmA} of ${r.supplymA} mA used, ${headroom}% headroom${headroom < 20 ? " (under 20%)" : ""} (${parts || "no rated loads"}).` });
+    }
+  }
+  if (!out.length) out.push({ area: "Document", level: "info", message: "Nothing to review yet: draw a wiring, schematic or system sheet first." });
+  const rank = { error: 0, warning: 1, info: 2, pass: 3 };
+  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+}
 const q = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const real = (d) => d.devices.filter((v) => d.boards[v.board] && labelNet(d, v) === void 0);
 const pinNo = (p) => p.number ?? p.id;
@@ -2362,6 +2560,14 @@ function runDocumentCommand(command, project, input) {
       const f = check(sheetOf(project, args.target).d);
       return { result: { warnings: f.filter((x) => x.level === "warning").length, findings: f.slice(0, 60).map((x) => ({ level: x.level, message: x.message })) } };
     }
+    case "io.review.run": {
+      const items = designReview(project);
+      return { result: { errors: items.filter((x) => x.level === "error").length, warnings: items.filter((x) => x.level === "warning").length, items: items.slice(0, 80) } };
+    }
+    case "io.wire.renumber": {
+      const { key, d } = sheetOf(project, args.sheet);
+      return write({ [key]: numberWiresByNet(d, args.start ?? 100) }, { wires: d.wires.length });
+    }
     case "io.export.text": {
       const { d } = sheetOf(project, args.sheet);
       const text = args.format === "kicad-netlist" ? kicadNetlist(d, `${project.name}.aetherio`) : args.format === "spice" ? spiceNetlist(d, project.name) : wireListCSV(d);
@@ -2372,7 +2578,7 @@ function runDocumentCommand(command, project, input) {
       const { key, d } = sheetOf(project, args.sheet);
       const board = d.boards[String(args.board)] ?? project.library?.find((b) => b.id === args.board) ?? BUILT_IN.find((b) => b.id === args.board);
       if (!board) throw Error(`Unknown board ${args.board}. Inspect section boards to find one.`);
-      const s = SHEETS[d.sheet.size];
+      const s = SHEETS$1[d.sheet.size];
       let next = addDevice(d, board, args.x ?? s.w / 2 - board.width / 2, args.y ?? s.h / 3 + d.devices.length % 6 * 20);
       const v = next.devices.at(-1);
       const extra = { ...opt(args, "tag", String), ...opt(args, "title", String), ...opt(args, "value", String), ...opt(args, "note", String) };

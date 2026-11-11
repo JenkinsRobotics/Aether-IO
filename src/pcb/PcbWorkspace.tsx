@@ -1,5 +1,5 @@
 // PCB workspace: everything it contributes to the standard IO shell.
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AetherIcon, Button, Checkbox, FieldRow, Inspector, InspectorActions, InspectorSection, NumberField, SegmentedControl, SelectField, TextField, TreePanel, type AetherIconName } from "@aether/ui";
 import type { Diagram } from "../wiring/model";
 import { drc, type Violation } from "./drc";
@@ -19,8 +19,9 @@ interface Route { net?: string; layer: CopperLayer; points: [number, number][]; 
 
 export interface PcbTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
 
-export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange, notice }: {
+export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange, notice, review }: {
   pcb: Pcb | undefined; schematic: Diagram; active: boolean; name: string; onChange: (p: Pcb) => void; notice: (t: string) => void;
+  review?: { content: ReactNode; count: number };
 }) {
   const pcb = stored ?? newPcb();
   const [mode, setMode] = useState<Mode>("select");
@@ -189,19 +190,19 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
   const reports = (
     <div className="io-wiring-reports">
       <div className="io-bottom-tabs">
-        {[["drc", `DRC (${violations.length})`], ["nets", `Unrouted (${rats.length})`]].map(([id, label]) => (
+        {[["drc", `DRC (${violations.length})`], ["nets", `Unrouted (${rats.length})`], ...(review ? [["review", `Design review${review.count ? ` (${review.count})` : ""}`]] : [])].map(([id, label]) => (
           <Button key={id} aria-pressed={report === id} onClick={() => setReport(id)}>{label}</Button>
         ))}
         <span>Checked live as you place and route</span>
       </div>
       <div className="io-bottom-scroll">
-        <ul className="io-wiring-findings">
+        {report === "review" && review ? review.content : <ul className="io-wiring-findings">
           {report === "drc"
             ? (violations.length ? violations.map((v, i) => <Finding key={i} v={v} onSelect={() => setSelected(v.items[0] ?? null)} />)
               : <li data-level="ok"><AetherIcon name="status-ok" /><span>No DRC issues: clearances, board edge, track widths and connections all pass.</span></li>)
             : (rats.length ? rats.map((r, i) => <li key={i} data-level="info"><AetherIcon name="link" /><span>{r.net}: {r.a.ref}.{r.a.id} → {r.b.ref}.{r.b.id} ({Math.hypot(r.a.ax - r.b.ax, r.a.ay - r.b.ay).toFixed(1)} mm)</span></li>)
               : <li data-level="ok"><AetherIcon name="status-ok" /><span>Every net is routed.</span></li>)}
-        </ul>
+        </ul>}
       </div>
     </div>
   );

@@ -69,7 +69,16 @@ Selecting a node shows four arrows; clicking one adds a copy beside it, wired fr
 facing that way (Freeform-style). Examples: avatar data flow and a cooling-water P&ID.
 Routing still has no obstacle avoidance; a top/bottom pin is no longer entered from behind.
 
-**Agent, CLI and MCP (new).** One command API with 17 commands (inspect, checks, netlist
+**Design review (new).** A Design review tab (Wiring, Schematic, System and PCB reports, and
+`io.review.run` for agents) gathers one release-readiness list: sheet checks and ERC,
+decoupling capacitors on every IC/module power pin, parts without an MPN or KiCad footprint,
+PCB DRC errors, unrouted connections and parts missing from the board, and a power budget
+per rail from each part's Load and Supplies ratings (Components → Part data); over budget is
+an error and under 20% headroom a warning. A part with power pins on several rails counts its
+load on each (conservative). "Number wires by net" gives every wire on one net the same
+number from 100; any wire number can be edited.
+
+**Agent, CLI and MCP (new).** One command API with 19 commands (inspect, checks, design review, netlist
 export, devices, wires, sheets, PCB sync/board/place/track/pour/text) drives the in-app
 Aether Agent (Studio's provider connection; each command is one undo step; Ask/Plan get the
 read-only three), a local CLI and stdio MCP server bundled to

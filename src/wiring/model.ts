@@ -52,7 +52,13 @@ export interface BoardDef {
   /** Purchasing and layout data; footprint uses KiCad's "Library:Footprint" form. */
   part?: PartData;
 }
-export interface PartData { manufacturer?: string; mpn?: string; footprint?: string; datasheet?: string; description?: string }
+export interface PartData {
+  manufacturer?: string; mpn?: string; footprint?: string; datasheet?: string; description?: string;
+  /** Current this part draws from its supply rail, for the power budget. */
+  loadmA?: number;
+  /** Current this part can supply on its output rail (power supplies, regulators). */
+  supplymA?: number;
+}
 export interface Device {
   id: string;
   board: string;
@@ -85,6 +91,8 @@ export interface Wire {
   line?: LineKind;
   /** Flow direction arrow, pointing from `from` to `to`. */
   arrow?: boolean;
+  /** Printed wire number; unset wires are numbered W1, W2… in drawing order. */
+  number?: string;
 }
 export interface Frame { id: string; x: number; y: number; w: number; h: number; label: string }
 export interface Note { id: string; x: number; y: number; text: string; size: number }
@@ -496,7 +504,47 @@ export function describePin(d: Diagram, key: string) {
 }
 
 /** Wire numbers follow drawing order, so they stay stable as wires are added. */
-export const wireNumber = (d: Diagram, id: string) => `W${d.wires.findIndex((w) => w.id === id) + 1}`;
+export const wireNumber = (d: Diagram, id: string) => {
+  const i = d.wires.findIndex((w) => w.id === id);
+  return d.wires[i]?.number || `W${i + 1}`;
+};
+
+/** Industrial numbering: every wire on one net shares a number (100, 101, …), in drawing order. */
+export function numberWiresByNet(d: Diagram, start = 100): Diagram {
+  const net = nets(d), byNet = new Map<number, string>();
+  let next = start;
+  return { ...d, wires: d.wires.map((w) => {
+    const n = net.get(w.from) ?? -1;
+    if (!byNet.has(n)) byNet.set(n, String(next++));
+    return { ...w, number: byNet.get(n) };
+  }) };
+}
+
+export interface Rail { net: string; supplymA: number; loadmA: number; suppliers: string[]; loads: { tag: string; mA: number }[]; unrated: string[] }
+/**
+ * Power budget per rail: parts with a power pin on a net share that rail. A part with a supply
+ * rating feeds it; every other powered part draws its load. Parts without a rating are listed.
+ * ponytail: a supply's input and output rails are not told apart; rate it on the output only.
+ */
+export function powerBudget(d: Diagram): Rail[] {
+  const net = nets(d), names = netNames(d, net), rails = new Map<number, Rail>();
+  for (const v of d.devices) {
+    const b = d.boards[v.board];
+    if (!b || b.style === "symbol" && labelNet(d, v) !== undefined) continue;
+    for (const p of b.pins) {
+      if (p.type !== "power" && p.dir !== "power-in" && p.dir !== "power-out") continue;
+      const n = net.get(pinKey(v.id, p.id));
+      if (n === undefined) continue;
+      const r = rails.get(n) ?? { net: names.get(n) ?? "?", supplymA: 0, loadmA: 0, suppliers: [], loads: [], unrated: [] };
+      rails.set(n, r);
+      if (r.suppliers.includes(v.tag) || r.loads.some((x) => x.tag === v.tag) || r.unrated.includes(v.tag)) continue;
+      if (b.part?.supplymA) { r.supplymA += b.part.supplymA; r.suppliers.push(v.tag); }
+      else if (b.part?.loadmA) { r.loadmA += b.part.loadmA; r.loads.push({ tag: v.tag, mA: b.part.loadmA }); }
+      else r.unrated.push(v.tag);
+    }
+  }
+  return [...rails.values()].sort((a, b) => a.net.localeCompare(b.net));
+}
 
 export function wireList(d: Diagram) {
   const net = nets(d), names = netNames(d, net);

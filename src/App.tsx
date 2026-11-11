@@ -8,6 +8,8 @@ import { useDocumentConnection } from '@aether/session/useDocumentConnection';
 import { WorkflowPanels } from "./WorkflowPanels";
 import { IOObjects, IOComponents, IOProperties, IOAgent } from "./Panels";
 import { useIOAgent } from "./automation/live";
+import { designReview } from "./review";
+import { ReviewPanel, reviewCount } from "./ReviewPanel";
 import { type AssistantMessage } from "@aether/ui/concept-widgets";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -112,6 +114,8 @@ export default function App() {
   const isCanvas = ["schematic", "pcb", "wiring", "system"].includes(workspace);
   const part = project?.parts.find((p) => p.id === selected);
   // Schematic and Wiring are two sheets of the same document, drawn by one engine.
+  const reviewItems = useMemo(() => (project ? designReview(project) : []), [project]);
+  const review = { content: <ReviewPanel items={reviewItems} />, count: reviewCount(reviewItems) };
   const wiringOn = workspace === "wiring" || workspace === "schematic" || workspace === "system";
   const sheetKey = workspace === "schematic" ? "schematic" : workspace === "system" ? "system" : "diagram";
   const wiring = useWiringWorkspace({
@@ -122,12 +126,13 @@ export default function App() {
     onChange: (diagram) => project && change({ ...project, [sheetKey]: diagram }),
     notice: setNotice,
     openWorkspace: (id) => { setWorkspace(id); },
+    review,
   });
   const componentsOn = workspace === "components";
   // PCB reads nets from the schematic sheet (older files' toy schematic converts on the fly).
   const pcbOn = workspace === "pcb";
   const schematicSheet = useMemo(() => project?.schematic ?? newSchematic(project ?? undefined), [project?.schematic, project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pcbWs = usePcbWorkspace({ pcb: project?.pcb, schematic: schematicSheet, active: pcbOn, name: project?.name ?? "board", onChange: (pcb) => project && change({ ...project, pcb }), notice: setNotice });
+  const pcbWs = usePcbWorkspace({ pcb: project?.pcb, schematic: schematicSheet, active: pcbOn, name: project?.name ?? "board", onChange: (pcb) => project && change({ ...project, pcb }), notice: setNotice, review });
   const agentInteraction = useIOAgent({
     contextKey: `${documentIdentity}:${project?.id ?? "none"}`, project: project ?? createProject("Untitled", true),
     writable: !!project && persistence.file?.writable !== false, canUndo: history.length > 0, canRedo: future.length > 0,

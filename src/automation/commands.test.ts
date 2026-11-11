@@ -12,7 +12,7 @@ test("the catalog validates arguments the way every host does", () => {
   // Studio's file-authority keys are checked by the host, not the product.
   expect(runDocumentCommand("io.document.inspect", p, { app: "io", id: "x" }).result.name).toBe("Bench");
   expect(ioCommands.every((c) => !("app" in c.inputSchema.properties))).toBe(true);
-  expect(ioReadOnlyTools).toEqual(["aether_io_document_inspect", "aether_io_check_run", "aether_io_export_text"]);
+  expect(ioReadOnlyTools).toEqual(["aether_io_document_inspect", "aether_io_check_run", "aether_io_export_text", "aether_io_review_run"]);
   expect(ioAgentTools.map((t) => t.name)).toContain("aether_io_undo");
 });
 

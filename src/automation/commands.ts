@@ -4,12 +4,13 @@
 import catalogText from "../../service/aether_io_service/automation-commands.json?raw";
 import type { Project } from "../model";
 import { drc } from "../pcb/drc";
+import { designReview } from "../review";
 import { newPcb, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic, type Pcb } from "../pcb/model";
 import { newSchematic, newSystemSheet } from "../wiring/legacy";
 import { BUILT_IN } from "../wiring/library";
 import { kicadNetlist, spiceNetlist } from "../wiring/netlist";
 import {
-  SHEETS, TAGS, WIRE_COLORS, addDevice, check, connect, describePin, emptyDiagram, netNames, nets, quickConnect, removeItems, wireListCSV, wireNumber,
+  SHEETS, TAGS, WIRE_COLORS, addDevice, numberWiresByNet, check, connect, describePin, emptyDiagram, netNames, nets, quickConnect, removeItems, wireListCSV, wireNumber,
   type BoardDef, type Device, type Diagram, type LineKind, type Side, type Wire,
 } from "../wiring/model";
 
@@ -140,6 +141,14 @@ export function runDocumentCommand(command: string, project: Project, input: unk
       }
       const f = check(sheetOf(project, args.target).d);
       return { result: { warnings: f.filter((x) => x.level === "warning").length, findings: f.slice(0, 60).map((x) => ({ level: x.level, message: x.message })) } };
+    }
+    case "io.review.run": {
+      const items = designReview(project);
+      return { result: { errors: items.filter((x) => x.level === "error").length, warnings: items.filter((x) => x.level === "warning").length, items: items.slice(0, 80) } };
+    }
+    case "io.wire.renumber": {
+      const { key, d } = sheetOf(project, args.sheet);
+      return write({ [key]: numberWiresByNet(d, (args.start as number | undefined) ?? 100) }, { wires: d.wires.length });
     }
     case "io.export.text": {
       const { d } = sheetOf(project, args.sheet);

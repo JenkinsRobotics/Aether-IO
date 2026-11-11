@@ -1,6 +1,6 @@
 // Everything the Wiring workspace contributes to the standard IO shell:
 // canvas, ribbon tools, Objects tree, Boards library, Properties and Reports.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   AetherIcon, Button, Checkbox, DataTable, FieldRow, Inspector, InspectorActions, InspectorSection,
   NumberField, SearchField, SegmentedControl, SelectField, TextField, TreePanel, type AetherIconName,
@@ -14,7 +14,7 @@ import { BUILT_IN, boardFromDraft, draftFrom } from "./library";
 import { LIBRARY_FILE, useBoardLibrary } from "./boardLibrary";
 import {
   DEVICE_VIEWS, SHEETS, TAGS, WIRE_COLORS, addDevice, labelNet, applyBoard, deviceShape, layoutBoard, rowsFrom, splitKey, type DeviceView, billOfMaterials, check, describePin, emptyDiagram, removeItems, uid, wireList, wireNumber,
-  LINE_KINDS, type BoardDef, type Diagram, type Glyph, type SheetSize, type Wire,
+  LINE_KINDS, numberWiresByNet, type BoardDef, type Diagram, type Glyph, type SheetSize, type Wire,
 } from "./model";
 import { exportSVG, exportWireList, printPDF, save } from "./export";
 
@@ -22,7 +22,7 @@ export interface WiringTool { id: string; label: string; icon: AetherIconName; d
 /** A ribbon group; `tab` names the ribbon tab it sits on. */
 export interface ToolGroup { id: string; label: string; tab: string; tools: WiringTool[] }
 
-export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, notice, openWorkspace }: {
+export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, notice, openWorkspace, review }: {
   diagram: Diagram | undefined; name: string; onChange: (d: Diagram) => void; notice: (text: string) => void;
   /** The sheet to start from when the document has none yet (Schematic: paper, schematic view). */
   blank?: () => Diagram | undefined;
@@ -30,6 +30,8 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   sheetKey?: string;
   /** Switch the app between the Components (board design) and Wiring workspaces. */
   openWorkspace: (id: "components" | "wiring") => void;
+  /** The document-wide design review, shown as a report tab. */
+  review?: { content: ReactNode; count: number };
 }) {
   // Built-in boards follow the app's library (pin ids are stable), so fixes reach old documents.
   const d = useMemo(() => {
@@ -110,6 +112,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     { id: "edit", label: "Edit", tab: "Design", tools: [
       { id: "wiring:duplicate", label: "Duplicate", icon: "duplicate", disabled: !d.devices.some((v) => selected.has(v.id)) },
       { id: "wiring:delete", label: "Delete", icon: "delete", disabled: !selected.size },
+      { id: "wiring:renumber", label: "Number wires by net", icon: "list-numbered", disabled: !d.wires.length },
     ] },
     { id: "output", label: "Output", tab: "Output", tools: [
       { id: "wiring:pdf", label: "Print / PDF", icon: "file-pdf" },
@@ -143,6 +146,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
       case "wiring:animate": setAnimate((v) => !v); return true;
       case "wiring:arrows": setArrows((v) => !v); return true;
       case "wiring:grid": setShowGrid((v) => !v); return true;
+      case "wiring:renumber": onChange(numberWiresByNet(d)); setShowNumbers(true); notice("Wires numbered by net from 100: every wire on one net shares its number. Edit any number in the wire's properties."); return true;
       case "wiring:fit": setFitSignal((n) => n + 1); return true;
       case "wiring:pdf": printPDF(d, name); notice("Print opened. Choose Save as PDF to keep it as vector artwork."); return true;
       case "wiring:svg": exportSVG(d, name); return true;
@@ -182,7 +186,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const reports = (
     <div className="io-wiring-reports">
       <div className="io-bottom-tabs">
-        {[["wires", `Wire list (${d.wires.length})`], ["bom", "Parts"], ["checks", `Checks${warnings ? ` (${warnings})` : ""}`]].map(([id, label]) => (
+        {[["wires", `Wire list (${d.wires.length})`], ["bom", "Parts"], ["checks", `Checks${warnings ? ` (${warnings})` : ""}`], ...(review ? [["review", `Design review${review.count ? ` (${review.count})` : ""}`]] : [])].map(([id, label]) => (
           <Button key={id} aria-pressed={report === id} onClick={() => setReport(id)}>{label}</Button>
         ))}
         <span>Generated from the drawing · updates as you wire</span>
@@ -195,7 +199,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
               { id: "n", header: "Wire", cell: (r) => r.number }, { id: "from", header: "From", cell: (r) => r.from }, { id: "to", header: "To", cell: (r) => r.to },
               { id: "net", header: "Net", cell: (r) => r.net }, { id: "tags", header: "Tags", cell: (r) => r.tags }, { id: "color", header: "Colour", cell: (r) => r.color }, { id: "gauge", header: "Gauge", cell: (r) => r.gauge },
             ]} />
-        ) : report === "bom" ? (
+        ) : report === "review" && review ? review.content : report === "bom" ? (
           <DataTable ariaLabel="Parts list" rows={billOfMaterials(d)} rowID={(r) => r.id} selectedIDs={new Set<string>()} onSelect={() => {}}
             columns={[{ id: "q", header: "Qty", cell: (r) => String(r.quantity) }, { id: "name", header: "Part", cell: (r) => r.name }, { id: "pn", header: "Part number", cell: (r) => r.part }, { id: "tags", header: "Designators", cell: (r) => r.tags }]} />
         ) : (
@@ -386,6 +390,7 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
             <SelectField aria-label="Wire colour" value={wire.color ?? ""} options={[{ value: "", label: "Ink (theme)" }, ...WIRE_COLORS.map((c) => ({ value: c.id, label: c.label }))]}
               onChange={(e) => set("wires", wire.id, { color: e.target.value || undefined })} />
           </FieldRow>
+          <FieldRow label="Wire number"><TextField aria-label="Wire number" placeholder={`W${d.wires.findIndex((x) => x.id === wire.id) + 1}`} value={wire.number ?? ""} onChange={(e) => set("wires", wire.id, { number: e.target.value || undefined })} /></FieldRow>
           <FieldRow label="Gauge"><TextField aria-label="Gauge" placeholder="e.g. 18 AWG" value={wire.gauge ?? ""} onChange={(e) => set("wires", wire.id, { gauge: e.target.value || undefined })} /></FieldRow>
           <Checkbox label="Draw as reference (labelled break instead of a full run)" checked={!!wire.reference} onChange={(e) => set("wires", wire.id, { reference: e.target.checked || undefined })} />
           <Checkbox label="Planned — dotted until wired and verified" checked={!!wire.planned} onChange={(e) => set("wires", wire.id, { planned: e.target.checked || undefined })} />
@@ -510,6 +515,9 @@ function ComponentProperties({ board, source, onChange, libraryHome }: { board?:
               value={board.part?.[k] ?? ""} onChange={(e) => onChange({ ...board, part: { ...board.part, [k]: e.target.value || undefined } })} />
           </FieldRow>
         ))}
+        <FieldRow label="Load"><NumberField aria-label="Load current" value={board.part?.loadmA ?? null} min={0} max={100000} step={10} unit="mA" onValueChange={(v) => onChange({ ...board, part: { ...board.part, loadmA: v || undefined } })} /></FieldRow>
+        <FieldRow label="Supplies"><NumberField aria-label="Supply rating" value={board.part?.supplymA ?? null} min={0} max={1000000} step={100} unit="mA" onValueChange={(v) => onChange({ ...board, part: { ...board.part, supplymA: v || undefined } })} /></FieldRow>
+        <p className="io-wiring-help">Load is what the part draws from its power rail; Supplies is what a power supply or regulator can deliver. The design review totals each rail.</p>
         {board.part?.datasheet && /^https?:\/\//.test(board.part.datasheet) && <InspectorActions><Button onClick={() => window.open(board.part!.datasheet, "_blank", "noopener")}><AetherIcon name="open-external" /> Open datasheet</Button></InspectorActions>}
       </InspectorSection>
       <InspectorSection title="Where it lives">
