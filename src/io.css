@@ -680,3 +680,7 @@ textarea {
 .io-component-empty p { margin: 0 0 6px; max-width: 420px; font-size: 12px; line-height: 1.5; }
 .io-board-item[data-selected] { background: var(--aether-color-bg-selected); box-shadow: inset 2px 0 0 var(--aether-color-accent); }
 @media (max-width: 1100px) { .io-component-editor { grid-template-columns: 1fr; overflow: auto; } }
+
+/* PCB workspace */
+.io-pcb { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.io-pcb .io-wiring-legend > span { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; }

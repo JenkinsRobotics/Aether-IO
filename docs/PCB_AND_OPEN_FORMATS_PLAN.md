@@ -15,7 +15,7 @@ edits one section. There is no separate part, library or PCB file type.
 | Components | Boards/parts: IO list, views, footprint link, part data | `library` (reusable boards; "My boards.aetherio") + `diagram.boards` (copies used by a document) | **shipped** |
 | Wiring | System and panel wire diagrams, harness references | `diagram` | **shipped** |
 | Schematic | Component-level circuits, nets, buses, hierarchical sheets | `schematic` | **shipped** (labels, power ports, ERC, netlists; buses and hierarchy planned) |
-| PCB | Board outline, stack-up, placement, routing, pours, DRC | `pcb` | planned |
+| PCB | Board outline, stack-up, placement, routing, pours, DRC | `pcb` | **started** (placement, routing, vias, DRC, Gerber/drill out) |
 | Harness | Cables, connectors, lengths, manufacturing drawing | `diagram` / `harness` | planned |
 | Firmware | Pin map, code, upload | `code` | planned |
 | Simulation | SPICE run on the schematic | `simulation` | planned |
@@ -98,7 +98,11 @@ later. External tools (Freerouting, ngspice) are run through open files, never l
 2. **Shipped:** Schematic workspace on the wiring engine — net labels, power ports, values,
    pin directions with ERC, KiCad netlist and SPICE export. Still open: buses, hierarchical
    sheets, multi-unit parts, obstacle-avoiding routing.
-3. PCB workspace phases 1–4, with Gerber/Excellon/IPC-2581 out and a Gerber viewer.
+3. **Started (0.1.13):** PCB phase 1 and the core of phases 2–4 — footprints from KiCad names,
+   schematic sync and ratsnest, manual two-layer routing with vias, live DRC, Gerber X2 +
+   Excellon + pick-and-place + BOM zip. Next: copper pours, silkscreen text, custom outlines,
+   bottom-side parts, KiCad footprint and `.kicad_pcb` exchange, IPC-2581, a Gerber viewer,
+   then Freerouting via DSN/SES.
 4. Harness and panel layout; WireViz and DXF.
 5. Live hardware flow and firmware pin maps.
 

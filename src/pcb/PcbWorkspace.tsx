@@ -1,0 +1,383 @@
+// PCB workspace: everything it contributes to the standard IO shell.
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { AetherIcon, Button, FieldRow, Inspector, InspectorActions, InspectorSection, NumberField, SegmentedControl, TreePanel, type AetherIconName } from "@aether/ui";
+import type { Diagram } from "../wiring/model";
+import { drc, type Violation } from "./drc";
+import { fabFiles, zip } from "./fab";
+import {
+  GRID, newPcb, partBody, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic,
+  type CopperLayer, type Pcb, type PlacedPad, type Track,
+} from "./model";
+
+const PX = 10; // svg units per mm before zoom
+const COLORS = { bg: "#0c1118", board: "#0f2a20", edge: "#e2cf5a", fcu: "#d64545", bcu: "#4a86d6", pad: "#c9a646", silk: "#e9e6cf", via: "#b9bec6", rats: "#e8eef6", drc: "#ff4d6d", select: "#5ab0ff" };
+
+type Mode = "select" | "route" | "via";
+interface Route { net?: string; layer: CopperLayer; points: [number, number][]; vias: { x: number; y: number }[]; cursor?: [number, number] }
+
+export interface PcbTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
+
+export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange, notice }: {
+  pcb: Pcb | undefined; schematic: Diagram; active: boolean; name: string; onChange: (p: Pcb) => void; notice: (t: string) => void;
+}) {
+  const pcb = stored ?? newPcb();
+  const [mode, setMode] = useState<Mode>("select");
+  const [layer, setLayer] = useState<CopperLayer>("F.Cu");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [fit, setFit] = useState(0);
+  const [report, setReport] = useState("drc");
+  const pads = useMemo(() => placedPads(pcb, schematic), [pcb, schematic]);
+  const rats = useMemo(() => ratsnest(pcb, pads), [pcb, pads]);
+  const violations = useMemo(() => drc(pcb, schematic), [pcb, schematic]);
+  const errors = violations.filter((v) => v.level === "error");
+
+  const sync = () => {
+    const r = syncFromSchematic(pcb, schematic);
+    onChange(r.pcb);
+    notice(schematic.devices.length ? `Updated from the schematic: ${r.added} added, ${r.removed} removed. New parts wait below the board.` : "The schematic is empty. Draw it in the Schematic workspace first.");
+    setFit((n) => n + 1);
+  };
+  // Opening PCB for the first time places the schematic's parts.
+  useEffect(() => { if (active && !stored && schematic.devices.length) sync(); }, [active, stored === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rotateSelected = () => {
+    if (!selected) return;
+    onChange({ ...pcb, parts: pcb.parts.map((p) => (p.id === selected ? { ...p, rot: ((p.rot + 90) % 360) as Pcb["parts"][number]["rot"] } : p)) });
+  };
+  const removeSelected = () => {
+    if (!selected) return;
+    onChange({ ...pcb, tracks: pcb.tracks.filter((t) => t.id !== selected), vias: pcb.vias.filter((v) => v.id !== selected) });
+    setSelected(null);
+  };
+  const exportFab = () => {
+    const files = fabFiles(pcb, schematic, name);
+    const url = URL.createObjectURL(new Blob([zip(files) as BlobPart], { type: "application/zip" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = `${name.replace(/[^A-Za-z0-9_-]+/g, "_")}-fab.zip`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notice(errors.length ? `Fabrication files saved, but DRC reports ${errors.length} error${errors.length === 1 ? "" : "s"}. Fix them before ordering.` : `Fabrication files saved: Gerber X2 (6 layers), Excellon drill, pick-and-place and BOM.`);
+  };
+
+  const tools: { id: string; label: string; tools: PcbTool[] }[] = [
+    { id: "board", label: "Board", tools: [{ id: "pcb:sync", label: "Update from schematic", icon: "refresh" }, { id: "pcb:fit", label: "Fit board", icon: "fit" }] },
+    { id: "mode", label: "Edit", tools: [
+      { id: "pcb:select", label: "Select", icon: "cursor", active: mode === "select" },
+      { id: "pcb:route", label: "Route", icon: "spline", active: mode === "route" },
+      { id: "pcb:via", label: "Via", icon: "dot-circle", active: mode === "via" },
+      { id: "pcb:layer", label: layer === "F.Cu" ? "Top layer" : "Bottom layer", icon: "stack", active: layer === "B.Cu" },
+      { id: "pcb:rotate", label: "Rotate", icon: "rotate", disabled: !pcb.parts.some((p) => p.id === selected) },
+      { id: "pcb:delete", label: "Delete", icon: "delete", disabled: !selected || pcb.parts.some((p) => p.id === selected) },
+    ] },
+    { id: "out", label: "Output", tools: [{ id: "pcb:fab", label: "Fabrication files", icon: "package" }] },
+  ];
+  const command = (id: string) => {
+    switch (id) {
+      case "pcb:sync": sync(); return true;
+      case "pcb:fit": setFit((n) => n + 1); return true;
+      case "pcb:select": setMode("select"); return true;
+      case "pcb:route": setMode("route"); notice("Click a pad to start a track, click to add bends, click a pad to finish. V adds a via and changes layer; Esc ends."); return true;
+      case "pcb:via": setMode("via"); return true;
+      case "pcb:layer": setLayer((l) => (l === "F.Cu" ? "B.Cu" : "F.Cu")); return true;
+      case "pcb:rotate": rotateSelected(); return true;
+      case "pcb:delete": removeSelected(); return true;
+      case "pcb:fab": exportFab(); return true;
+    }
+    return false;
+  };
+
+  const canvas = <PcbCanvas pcb={pcb} schematic={schematic} pads={pads} rats={rats} violations={errors} mode={mode} layer={layer}
+    selected={selected} onSelect={setSelected} onChange={onChange} onLayer={setLayer} onRotate={rotateSelected} onDelete={removeSelected} fitSignal={fit} />;
+
+  const nets = [...new Set(pads.map((p) => p.net).filter(Boolean) as string[])].sort();
+  const objects = (
+    <TreePanel title="Objects" ariaLabel="Board objects"
+      nodes={[
+        { id: "parts", label: `Footprints (${pcb.parts.length})`, icon: <AetherIcon name="cpu" />, children: pcb.parts.map((p) => ({ id: p.id, label: `${p.ref} · ${partBody(schematic, p)?.footprint.name.split(":").pop() ?? "?"}`, icon: <AetherIcon name="hardware" /> })) },
+        { id: "nets", label: `Nets (${nets.length})`, icon: <AetherIcon name="link" />, children: nets.map((n) => ({ id: `net:${n}`, label: n, icon: <AetherIcon name="link" /> })) },
+        { id: "tracks", label: `Tracks (${pcb.tracks.length}) · vias (${pcb.vias.length})`, icon: <AetherIcon name="spline" />, children: pcb.tracks.map((t) => ({ id: t.id, label: `${t.layer} · ${t.net ?? "no net"} · ${t.width} mm`, icon: <AetherIcon name="spline" /> })) },
+      ]}
+      selectedIDs={new Set(selected ? [selected] : [])}
+      onSelect={(ids) => setSelected(ids.find((i) => !["parts", "nets", "tracks"].includes(i) && !i.startsWith("net:")) ?? null)}
+      secondary={<div className="io-tree-summary"><span>{rats.length} unrouted</span><span>{errors.length} DRC errors</span></div>}
+    />
+  );
+
+  const set = (patch: Partial<Pcb>) => onChange({ ...pcb, ...patch });
+  const properties = (
+    <Inspector>
+      <InspectorSection title="Board">
+        <FieldRow label="Width"><NumberField aria-label="Board width" value={pcb.board.w} min={5} max={500} step={1} unit="mm" onValueChange={(v) => v && set({ board: { ...pcb.board, w: v } })} /></FieldRow>
+        <FieldRow label="Height"><NumberField aria-label="Board height" value={pcb.board.h} min={5} max={500} step={1} unit="mm" onValueChange={(v) => v && set({ board: { ...pcb.board, h: v } })} /></FieldRow>
+        <FieldRow label="Corner radius"><NumberField aria-label="Corner radius" value={pcb.board.radius} min={0} max={20} step={0.5} unit="mm" onValueChange={(v) => v != null && set({ board: { ...pcb.board, radius: v } })} /></FieldRow>
+        <p className="io-wiring-help">Two copper layers (top and bottom), 1.6 mm FR-4 assumed. Outline import from Aether CAD is planned.</p>
+      </InspectorSection>
+      <InspectorSection title="Design rules">
+        <FieldRow label="Track width"><NumberField aria-label="Track width" value={pcb.rules.track} min={0.1} max={5} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, track: v } })} /></FieldRow>
+        <FieldRow label="Clearance"><NumberField aria-label="Clearance" value={pcb.rules.clearance} min={0.1} max={2} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, clearance: v } })} /></FieldRow>
+        <FieldRow label="Via size"><NumberField aria-label="Via size" value={pcb.rules.viaSize} min={0.4} max={2} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, viaSize: v } })} /></FieldRow>
+        <FieldRow label="Via drill"><NumberField aria-label="Via drill" value={pcb.rules.viaDrill} min={0.2} max={1.5} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, viaDrill: v } })} /></FieldRow>
+      </InspectorSection>
+      <InspectorSection title="Routing">
+        <SegmentedControl ariaLabel="Active copper layer" value={layer} options={[{ id: "F.Cu", label: "Top (F.Cu)" }, { id: "B.Cu", label: "Bottom (B.Cu)" }]} onChange={(id) => setLayer(id as CopperLayer)} />
+        <p className="io-wiring-help">Footprints come from each board's KiCad footprint name (set it in Components → Part data); boards without one get 0805 passives or header columns that follow their pinout.</p>
+        <InspectorActions><Button onClick={sync}><AetherIcon name="refresh" /> Update from schematic</Button></InspectorActions>
+      </InspectorSection>
+    </Inspector>
+  );
+
+  const reports = (
+    <div className="io-wiring-reports">
+      <div className="io-bottom-tabs">
+        {[["drc", `DRC (${violations.length})`], ["nets", `Unrouted (${rats.length})`]].map(([id, label]) => (
+          <Button key={id} aria-pressed={report === id} onClick={() => setReport(id)}>{label}</Button>
+        ))}
+        <span>Checked live as you place and route</span>
+      </div>
+      <div className="io-bottom-scroll">
+        <ul className="io-wiring-findings">
+          {report === "drc"
+            ? (violations.length ? violations.map((v, i) => <Finding key={i} v={v} onSelect={() => setSelected(v.items[0] ?? null)} />)
+              : <li data-level="ok"><AetherIcon name="status-ok" /><span>No DRC issues: clearances, board edge, track widths and connections all pass.</span></li>)
+            : (rats.length ? rats.map((r, i) => <li key={i} data-level="info"><AetherIcon name="link" /><span>{r.net}: {r.a.ref}.{r.a.id} → {r.b.ref}.{r.b.id} ({Math.hypot(r.a.ax - r.b.ax, r.a.ay - r.b.ay).toFixed(1)} mm)</span></li>)
+              : <li data-level="ok"><AetherIcon name="status-ok" /><span>Every net is routed.</span></li>)}
+        </ul>
+      </div>
+    </div>
+  );
+  return { canvas, objects, properties, reports, tools, command };
+}
+
+function Finding({ v, onSelect }: { v: Violation; onSelect: () => void }) {
+  return <li data-level={v.level === "error" ? "warning" : "info"}><AetherIcon name={v.level === "error" ? "status-error" : "info"} /><span>{v.message}</span>{v.items.length > 0 && <Button onClick={onSelect}>Select</Button>}</li>;
+}
+
+/** 0°, 45° or 90° from the last point, like a PCB router's default. */
+function constrain(from: [number, number], to: [number, number]): [number, number] {
+  const dx = to[0] - from[0], dy = to[1] - from[1];
+  const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  const len = Math.hypot(dx, dy);
+  const diag = Math.abs(Math.cos(angle)) > 0.1 && Math.abs(Math.sin(angle)) > 0.1;
+  const step = diag ? len * Math.SQRT1_2 : len;
+  return diag ? [from[0] + Math.sign(dx) * snapMM(step), from[1] + Math.sign(dy) * snapMM(step)] : [from[0] + snapMM(len * Math.cos(angle)), from[1] + snapMM(len * Math.sin(angle))];
+}
+
+function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, selected, onSelect, onChange, onLayer, onRotate, onDelete, fitSignal }: {
+  pcb: Pcb; schematic: Diagram; pads: PlacedPad[]; rats: ReturnType<typeof ratsnest>; violations: Violation[]; mode: Mode; layer: CopperLayer;
+  selected: string | null; onSelect: (id: string | null) => void; onChange: (p: Pcb) => void; onLayer: (l: CopperLayer) => void; onRotate: () => void; onDelete: () => void; fitSignal: number;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ x: 40, y: 40, zoom: 1 });
+  const [drag, setDrag] = useState<{ kind: "pan"; sx: number; sy: number; ox: number; oy: number } | { kind: "part"; id: string; start: [number, number]; ox: number; oy: number; dx: number; dy: number } | null>(null);
+  const [route, setRoute] = useState<Route | null>(null);
+  const bodies = pcb.parts.map((p) => ({ p, b: partBody(schematic, p) }));
+  // The drawing covers the board and anything waiting beside it.
+  const ext = useMemo(() => {
+    let x1 = -5, y1 = -5, x2 = pcb.board.w + 5, y2 = pcb.board.h + 5;
+    for (const { b } of bodies) if (b) { x1 = Math.min(x1, b.x - 3); y1 = Math.min(y1, b.y - 3); x2 = Math.max(x2, b.x + b.w + 3); y2 = Math.max(y2, b.y + b.h + 6); }
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }, [pcb, schematic]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const doFit = () => {
+    const el = host.current;
+    if (!el) return;
+    const css = getComputedStyle(el);
+    const inset = (s: string) => parseFloat(css.getPropertyValue(`--aui-workspace-inset-${s}`)) || 0;
+    const l = inset("left"), r = inset("right"), t = inset("top") + 30, b = 30;
+    const w = Math.max(200, el.clientWidth - l - r), h = Math.max(150, el.clientHeight - t - b);
+    const zoom = Math.min(w / (ext.w * PX), h / (ext.h * PX)) * 0.95;
+    setView({ zoom, x: l + (w - ext.w * PX * zoom) / 2 - ext.x * PX * zoom, y: t + (h - ext.h * PX * zoom) / 2 - ext.y * PX * zoom });
+  };
+  useEffect(doFit, [fitSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      setView((v) => {
+        if (!(e.ctrlKey || e.metaKey)) return { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY };
+        const zoom = Math.min(20, Math.max(0.1, v.zoom * Math.exp(-e.deltaY * 0.0022)));
+        const px = e.clientX - r.left, py = e.clientY - r.top;
+        return { zoom, x: px - ((px - v.x) / v.zoom) * zoom, y: py - ((py - v.y) / v.zoom) * zoom };
+      });
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, []);
+
+  const mm = (cx: number, cy: number): [number, number] => {
+    const r = host.current!.getBoundingClientRect();
+    return [(cx - r.left - view.x) / view.zoom / PX, (cy - r.top - view.y) / view.zoom / PX];
+  };
+  const hit = (t: EventTarget | null) => {
+    const el = t as Element;
+    const pad = el.closest?.("[data-pad]")?.getAttribute("data-pad");
+    if (pad) return { kind: "pad" as const, i: Number(pad) };
+    const part = el.closest?.("[data-part]")?.getAttribute("data-part");
+    if (part) return { kind: "part" as const, id: part };
+    const track = el.closest?.("[data-track]")?.getAttribute("data-track");
+    if (track) return { kind: "track" as const, id: track };
+    const via = el.closest?.("[data-via]")?.getAttribute("data-via");
+    if (via) return { kind: "via" as const, id: via };
+    return null;
+  };
+
+  const finishRoute = (r: Route | null, end?: [number, number]) => {
+    if (!r) return;
+    const pts = [...r.points];
+    if (end) {
+      // Square the last bend onto the pad so the final run stays straight.
+      const prev = pts.at(-1)!, before = pts.at(-2);
+      if (before && !r.vias.some((v) => v.x === prev[0] && v.y === prev[1])) {
+        if (before[1] === prev[1]) pts[pts.length - 1] = [end[0], prev[1]]; // horizontal run: bend under the pad
+        else if (before[0] === prev[0]) pts[pts.length - 1] = [prev[0], end[1]]; // vertical run: bend level with it
+      }
+      pts.push(end);
+    }
+    // Split at vias: each run sits on the layer it was drawn on.
+    const tracks: Track[] = [];
+    let run: [number, number][] = [pts[0]], runLayer: CopperLayer = r.layer; // the layer the route started on; each via flips it
+    for (let i = 1; i < pts.length; i++) {
+      run.push(pts[i]);
+      if (r.vias.some((v) => v.x === pts[i][0] && v.y === pts[i][1])) {
+        if (run.length > 1) tracks.push({ id: pcbId("t"), net: r.net, layer: runLayer, width: pcb.rules.track, points: run });
+        run = [pts[i]]; runLayer = runLayer === "F.Cu" ? "B.Cu" : "F.Cu";
+      }
+    }
+    if (run.length > 1) tracks.push({ id: pcbId("t"), net: r.net, layer: runLayer, width: pcb.rules.track, points: run });
+    const vias = r.vias.map((v) => ({ id: pcbId("v"), net: r.net, x: v.x, y: v.y, size: pcb.rules.viaSize, drill: pcb.rules.viaDrill }));
+    if (tracks.length || vias.length) onChange({ ...pcb, tracks: [...pcb.tracks, ...tracks], vias: [...pcb.vias, ...vias] });
+    setRoute(null);
+  };
+
+  const down = (e: ReactPointerEvent) => {
+    host.current!.focus();
+    const at = mm(e.clientX, e.clientY);
+    const h = e.button === 1 ? null : hit(e.target);
+    if (mode === "route") {
+      if (h?.kind === "pad") {
+        const p = pads[h.i];
+        if (!route) { setRoute({ net: p.net, layer, points: [[p.ax, p.ay]], vias: [] }); return; }
+        finishRoute(route, [p.ax, p.ay]); return;
+      }
+      if (route) { const next = constrain(route.points.at(-1)!, at); setRoute({ ...route, points: [...route.points, next] }); return; }
+    }
+    if (mode === "via" && !h) { onChange({ ...pcb, vias: [...pcb.vias, { id: pcbId("v"), x: snapMM(at[0]), y: snapMM(at[1]), size: pcb.rules.viaSize, drill: pcb.rules.viaDrill }] }); return; }
+    if (h?.kind === "part" || (h?.kind === "pad" && mode === "select")) {
+      const id = h.kind === "part" ? h.id : pads[h.i].part;
+      const p = pcb.parts.find((x) => x.id === id)!;
+      onSelect(id);
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      setDrag({ kind: "part", id, start: at, ox: p.x, oy: p.y, dx: 0, dy: 0 });
+      return;
+    }
+    if (h?.kind === "track" || h?.kind === "via") { onSelect(h.id); return; }
+    onSelect(null);
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setDrag({ kind: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y });
+  };
+  const move = (e: ReactPointerEvent) => {
+    if (route) { setRoute({ ...route, cursor: constrain(route.points.at(-1)!, mm(e.clientX, e.clientY)) }); return; }
+    if (!drag) return;
+    if (drag.kind === "pan") { setView((v) => ({ ...v, x: drag.ox + e.clientX - drag.sx, y: drag.oy + e.clientY - drag.sy })); return; }
+    const at = mm(e.clientX, e.clientY);
+    setDrag({ ...drag, dx: at[0] - drag.start[0], dy: at[1] - drag.start[1] });
+  };
+  const up = () => {
+    if (drag?.kind === "part" && Math.hypot(drag.dx, drag.dy) > 0.2)
+      onChange({ ...pcb, parts: pcb.parts.map((p) => (p.id === drag.id ? { ...p, x: snapMM(drag.ox + drag.dx), y: snapMM(drag.oy + drag.dy) } : p)) });
+    setDrag(null);
+  };
+  const key = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest("input,textarea,select")) return;
+    if (e.key === "Escape") { if (route && route.points.length > 1) finishRoute(route); else setRoute(null); }
+    else if ((e.key === "v" || e.key === "V") && route) {
+      const last = route.cursor ?? route.points.at(-1)!;
+      setRoute({ ...route, points: route.cursor ? [...route.points, last] : route.points, vias: [...route.vias, { x: last[0], y: last[1] }], layer: route.layer, cursor: undefined });
+      onLayer(layer === "F.Cu" ? "B.Cu" : "F.Cu");
+    }
+    else if (e.key === "l" || e.key === "L") onLayer(layer === "F.Cu" ? "B.Cu" : "F.Cu");
+    else if (e.key === "r" || e.key === "R") onRotate();
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onDelete(); }
+    else if (e.key === "f") doFit();
+  };
+
+  // Parts being dragged draw at their preview position.
+  const shown = drag?.kind === "part" ? { ...pcb, parts: pcb.parts.map((p) => (p.id === drag.id ? { ...p, x: snapMM(drag.ox + drag.dx), y: snapMM(drag.oy + drag.dy) } : p)) } : pcb;
+  const shownPads = drag?.kind === "part" ? placedPads(shown, schematic) : pads;
+  const dim = (l: CopperLayer) => (l === layer ? 1 : 0.45);
+  const { w, h, radius } = pcb.board;
+  return (
+    <div className="io-pcb" style={{ background: COLORS.bg }}>
+      <div ref={host} className="io-wiring-host" tabIndex={0} aria-label="PCB layout. Drag footprints to place them; choose Route to draw tracks."
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onKeyDown={key} onDoubleClick={() => route && finishRoute(route)}
+        data-dragging={drag?.kind} style={{ cursor: mode === "route" ? "crosshair" : mode === "via" ? "cell" : undefined }}>
+        <div className="io-wiring-sheet" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+          <svg width={(ext.x + ext.w) * PX} height={(ext.y + ext.h) * PX} viewBox={`0 0 ${(ext.x + ext.w) * PX} ${(ext.y + ext.h) * PX}`} style={{ overflow: "visible", display: "block" }}>
+            <g transform={`scale(${PX})`} strokeLinecap="round" strokeLinejoin="round">
+              <rect x={0} y={0} width={w} height={h} rx={radius} fill={COLORS.board} stroke={COLORS.edge} strokeWidth={0.15} />
+              {/* Bodies and silkscreen sit under the copper so pads stay clickable. */}
+              {shown.parts.map((p) => {
+                const b = partBody(schematic, p);
+                if (!b) return null;
+                return (
+                  <g key={p.id} data-part={p.id} style={{ cursor: "move" }}>
+                    <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="transparent" stroke={selected === p.id ? COLORS.select : COLORS.silk} strokeWidth={selected === p.id ? 0.25 : 0.15} />
+                    <text x={b.x} y={b.y - 0.6} fontSize={Math.max(0.9, Math.min(1.6, b.w / 5))} fill={COLORS.silk} fontFamily="Inter, Arial, sans-serif">{p.ref}</text>
+                  </g>
+                );
+              })}
+              {(["B.Cu", "F.Cu"] as CopperLayer[]).map((l) => (
+                <g key={l} opacity={dim(l)}>
+                  {shown.tracks.filter((t) => t.layer === l).map((t) => (
+                    <polyline key={t.id} data-track={t.id} points={t.points.map((p) => p.join(",")).join(" ")} fill="none"
+                      stroke={selected === t.id ? COLORS.select : l === "F.Cu" ? COLORS.fcu : COLORS.bcu} strokeWidth={t.width} style={{ cursor: "pointer" }} />
+                  ))}
+                </g>
+              ))}
+              {shownPads.map((p, i) => (
+                <g key={i} data-pad={i} style={{ cursor: mode === "route" ? "crosshair" : "move" }}>
+                  {p.shape === "circle"
+                    ? <circle cx={p.ax} cy={p.ay} r={p.aw / 2} fill={COLORS.pad} opacity={p.tht || layer === "F.Cu" ? 1 : 0.5} />
+                    : <rect x={p.ax - p.aw / 2} y={p.ay - p.ah / 2} width={p.aw} height={p.ah} rx={p.shape === "oval" ? Math.min(p.aw, p.ah) / 2 : 0.05} fill={COLORS.pad} opacity={p.tht || layer === "F.Cu" ? 1 : 0.5} />}
+                  {p.drill && <circle cx={p.ax} cy={p.ay} r={p.drill / 2} fill={COLORS.bg} />}
+                  <title>{`${p.ref} pad ${p.id}${p.net ? ` · ${p.net}` : ""}`}</title>
+                </g>
+              ))}
+              {shown.vias.map((v) => (
+                <g key={v.id} data-via={v.id} style={{ cursor: "pointer" }}>
+                  <circle cx={v.x} cy={v.y} r={v.size / 2} fill={selected === v.id ? COLORS.select : COLORS.via} />
+                  <circle cx={v.x} cy={v.y} r={v.drill / 2} fill={COLORS.bg} />
+                </g>
+              ))}
+              <g pointerEvents="none">
+              {rats.map((r, i) => <line key={i} x1={r.a.ax} y1={r.a.ay} x2={r.b.ax} y2={r.b.ay} stroke={COLORS.rats} strokeWidth={0.06} opacity={0.75} />)}
+              {violations.filter((v) => v.at).map((v, i) => <circle key={i} cx={v.at![0]} cy={v.at![1]} r={0.9} fill="none" stroke={COLORS.drc} strokeWidth={0.12}><title>{v.message}</title></circle>)}
+              {route && (
+                <polyline points={[...route.points, ...(route.cursor ? [route.cursor] : [])].map((p) => p.join(",")).join(" ")} fill="none"
+                  stroke={layer === "F.Cu" ? COLORS.fcu : COLORS.bcu} strokeWidth={pcb.rules.track} strokeDasharray="0.4 0.25" />
+              )}
+              {route?.vias.map((v, i) => <circle key={i} cx={v.x} cy={v.y} r={pcb.rules.viaSize / 2} fill={COLORS.via} />)}
+              </g>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div className="io-wiring-hud io-wiring-hud-top">
+        <span className="io-wiring-badge">{w} × {h} mm · 2 layers · active {layer === "F.Cu" ? "top" : "bottom"}</span>
+        <span className="io-wiring-badge" data-tone={violations.length ? "warn" : "ok"}>{violations.length ? `${violations.length} DRC error${violations.length === 1 ? "" : "s"}` : `${rats.length} unrouted`}</span>
+      </div>
+      <div className="io-wiring-hud io-wiring-hud-bottom">
+        <span className="io-wiring-zoom">
+          <button type="button" aria-label="Fit board" onClick={doFit}>{Math.round(view.zoom * 100)}%</button>
+        </span>
+        <span className="io-wiring-legend" aria-hidden>
+          <span><i style={{ background: COLORS.fcu }} />Top copper</span><span><i style={{ background: COLORS.bcu }} />Bottom copper</span>
+          <span><i style={{ background: COLORS.pad }} />Pads</span><span><i style={{ background: COLORS.rats }} />Ratsnest</span>
+          <span className="io-wiring-legend-note">grid {GRID} mm</span>
+        </span>
+        <span className="io-wiring-count">{pcb.parts.length} footprints · {pcb.tracks.length} tracks · {pcb.vias.length} vias</span>
+      </div>
+    </div>
+  );
+}

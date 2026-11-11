@@ -51,6 +51,19 @@ My boards are saved as "My boards.aetherio" in My files (Studio Drive when hoste
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
+**PCB workspace (new).** The `pcb` section of the `.aetherio` document. Opening it places
+the schematic's parts as footprints (generated from each board's KiCad footprint name —
+0402–1206 chips, SOD-123, pin headers/sockets, DIP, terminal blocks, 3/5 mm LEDs — or 0805
+passives and header columns that follow a board's pinout). Rectangular two-layer board with
+rounded corners; drag and rotate footprints on a 0.635 mm grid; ratsnest from schematic nets;
+manual routing on top or bottom copper with 0/45/90° bends and vias (V); live DRC for copper
+clearance, board edge, track width, overlapping pads and unrouted nets. "Fabrication files"
+saves one zip: Gerber X2 (top/bottom copper, mask, top silkscreen outline, edge cuts),
+Excellon drill, pick-and-place and BOM CSV. Not yet: copper pours, autorouting, push-and-shove,
+bottom-side parts, silkscreen text, custom outlines, KiCad .kicad_pcb exchange; the Gerbers are
+structurally tested but have not been through a fab house's checker — review them in a Gerber
+viewer before ordering.
+
 **Schematic workspace (new).** A schematic is its own sheet in the `.aetherio` document, drawn
 on the wiring engine on paper with schematic-view symbols. Net labels, power ports (+3V3, +5V,
 +12V, +24V, VBAT) and ground join nets by name. Devices take a Value. Pins can carry a direction

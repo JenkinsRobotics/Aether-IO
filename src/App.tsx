@@ -8,7 +8,7 @@ import { useDocumentConnection } from '@aether/session/useDocumentConnection';
 import { WorkflowPanels } from "./WorkflowPanels";
 import { IOObjects, IOComponents, IOProperties, IOAgent } from "./Panels";
 import { type AssistantMessage } from "@aether/ui/concept-widgets";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AetherIcon,
   StudioDocumentBar as DocumentBar,
@@ -21,28 +21,24 @@ import {
   SidebarDesignMenu,
   StudioModeButton,
   WorkspaceWindowMenu,
-  Button,
   SettingsWindow,
   SettingsCard,
   SettingsRow,
   SelectField,
-  SignalMonitor,
   CircuitSymbol,
-  DataTable,
   type SidebarDesign,
   type LayoutPreset,
   type CircuitSymbolKind,
   type AetherIconName,
 } from "@aether/ui";
 import { Home } from "./Home";
-import { CircuitCanvas } from "./CircuitCanvas";
 import { useWiringWorkspace } from "./wiring/WiringWorkspace";
+import { usePcbWorkspace } from "./pcb/PcbWorkspace";
 import { newSchematic } from "./wiring/legacy";
 import {
   createProject,
   addPart,
   catalog,
-  connect,
   libraryKey,
   readProjects,
   removePart,
@@ -79,8 +75,6 @@ export default function App() {
     [project, setProject] = useState<Project | null>(null),
     [workspace, setWorkspace] = useState<Workspace>("schematic");
   const [selected, setSelected] = useState("U1"),
-    [wireMode, setWireMode] = useState(false),
-    [running, setRunning] = useState(false),
     [settings, setSettings] = useState(false),
     [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [preset, setPreset] = useState<LayoutPreset>(() =>
@@ -96,8 +90,7 @@ export default function App() {
   const [history, setHistory] = useState<Project[]>([]),
     [future, setFuture] = useState<Project[]>([]),
     [notice, setNotice] = useState("Ready"),
-    [saved, setSaved] = useState(true),
-    [bottom, setBottom] = useState("signals");
+    [saved, setSaved] = useState(true);
   const [documentIdentity,setDocumentIdentity]=useState('initial');
   const hosted=isLocalDocument()||isStudioHosted();
   const persistence=useHostedDocument({app:'io',identity:documentIdentity,text:project?JSON.stringify(project):null,name:`${project?.name??'Untitled circuit'}.aetherio`,onLoad:(text,file)=>{
@@ -123,9 +116,13 @@ export default function App() {
     name: project?.name ?? "Circuit",
     onChange: (diagram) => project && change({ ...project, [sheetKey]: diagram }),
     notice: setNotice,
-    openWorkspace: (id) => { setWorkspace(id); setWireMode(false); setRunning(false); },
+    openWorkspace: (id) => { setWorkspace(id); },
   });
   const componentsOn = workspace === "components";
+  // PCB reads nets from the schematic sheet (older files' toy schematic converts on the fly).
+  const pcbOn = workspace === "pcb";
+  const schematicSheet = useMemo(() => project?.schematic ?? newSchematic(project ?? undefined), [project?.schematic, project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pcbWs = usePcbWorkspace({ pcb: project?.pcb, schematic: schematicSheet, active: pcbOn, name: project?.name ?? "board", onChange: (pcb) => project && change({ ...project, pcb }), notice: setNotice });
   useEffect(() => {
     try {
       localStorage.setItem("aether-io.layout.studio-v1", preset);
@@ -154,7 +151,6 @@ export default function App() {
     setHistory((h) => [...h.slice(-39), project]);
     setFuture([]);
     setProject(next);
-    setRunning(false);
   };
   const open = (p: Project) => { void (async()=>{
     if(hosted&&project)await persistence.flush();
@@ -165,14 +161,12 @@ export default function App() {
     setFuture([]);
     setWorkspace(p.library ? "components" : p.diagram || p.name === "Hardware bench" ? "wiring" : "schematic");
     setSelected(p.parts[0]?.id ?? "");
-    setRunning(false);
   })().catch(e=>setNotice(e.message)); };
   const undo = () => {
     if (!project || !history.length) return;
     setFuture((f) => [project, ...f]);
     setProject(history[history.length - 1]);
     setHistory((h) => h.slice(0, -1));
-    setRunning(false);
   };
   const redo = () => {
     if (!project || !future.length) return;
@@ -221,28 +215,14 @@ export default function App() {
   const command = (id: string) => {
     if (!project) return;
     if ((wiringOn || componentsOn) && wiring.command(id)) return;
-    if (id === "select") setWireMode(false);
-    else if (id === "wire") {
-      setWireMode(true);
-      setNotice("Select a start pin and an end pin.");
-    } else if (id === "delete" && part) {
+    if (pcbOn && pcbWs.command(id)) return;
+    if (id === "delete" && part) {
       change(removePart(project, part.id));
       setSelected("");
     } else if (id === "undo") undo();
     else if (id === "redo") redo();
     else if (id === "export") download();
-    else if (id === "demo") {
-      setRunning((r) => !r);
-      setBottom("signals");
-      setNotice(
-        "Scripted blink preview only — circuit and firmware are not evaluated.",
-      );
-    } else if (id === "check") {
-      setBottom("review");
-      setNotice(
-        "Connection inventory opened. Electrical rule checking is not connected.",
-      );
-    } else if (catalog.some((c) => c.kind === id))
+    else if (catalog.some((c) => c.kind === id))
       place(id as CircuitSymbolKind);
   };
   const tool = (
@@ -255,10 +235,7 @@ export default function App() {
     label,
     icon: <AetherIcon name={icon} />,
     disabled,
-    active:
-      (id === "wire" && wireMode) ||
-      (id === "select" && !wireMode) ||
-      (id === "demo" && running),
+    active: false,
   });
   const goHome = () => {
     void (async () => {
@@ -270,7 +247,6 @@ export default function App() {
       window.history.replaceState(null, '', location.pathname);
       setProject(null);
       setDocumentIdentity(crypto.randomUUID());
-      setRunning(false);
     })().catch(error => setNotice(error.message));
   };
   const fileActions = <MenuButton label="Document controls" items={[
@@ -366,7 +342,7 @@ export default function App() {
         open(createProject(name,true));setCreatingDocument(false);
       }}/>}
       <WorkspaceShell
-        workspaceControls={<WorkspaceSwitcher workspaces={workspaces} workspaceID={workspace} onSelect={id=>{setWorkspace(id as Workspace);setWireMode(false);setRunning(false);}}/>}
+        workspaceControls={<WorkspaceSwitcher workspaces={workspaces} workspaceID={workspace} onSelect={id=>{setWorkspace(id as Workspace);}}/>}
         toolbarSpan="center" pinnedPanels={["objects"]} defaultOpenLeft={["objects"]}
         bottom={<WorkspaceFileBar fileActions={fileActions} tabs={[{id:project.id,label:project.name,status:hosted?(persistence.state.phase==='saved'?'Saved':persistence.state.phase==='saving'||persistence.state.phase==='pending'?'Saving…':persistence.ready?'Not saved':'Opening…'):(saved?'Saved locally':'Unsaved changes'),statusTitle:persistence.state.message,icon:<AetherIcon name="file-circuit"/>}]} activeID={project.id} onSelect={()=>{}} onAdd={()=>setCreatingDocument(true)} addLabel="Create new circuit" trailing={<span className="aui-workspace-file-status" role="status">{notice}</span>}
           manager={{connection:documentConnection,activeID:selected,documentGroups:[{id:"components",label:"Components",items:project.parts.map(part=>({id:part.id,name:`${part.id} · ${part.name}`,kind:"component",detail:part.kind,icon:<CircuitSymbol kind={part.kind}/>}))}],onOpenItem:item=>setSelected(item.id)}}/>}
@@ -384,8 +360,6 @@ export default function App() {
             workspaces={[]}
             onWorkspaceSelect={(id) => {
               setWorkspace(id as Workspace);
-              setWireMode(false);
-              setRunning(false);
             }}
             activeTabID="tools"
             onTabSelect={() => {}}
@@ -417,7 +391,7 @@ export default function App() {
                       })),
                       { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
                     ]
-                  : !isCanvas
+                  : !pcbOn
                   ? [
                       {
                         id: "firmware",
@@ -439,51 +413,12 @@ export default function App() {
                       },
                     ]
                   : [
-                      {
-                        id: "select",
-                        label: "Select",
-                        tools: [
-                          tool("select", "Select", "cursor"),
-                          tool("wire", "Wire", "link"),
-                        ],
-                      },
-                      {
-                        id: "place",
-                        label: "Place",
-                        tools: catalog.map((c) => ({
-                          id: c.kind,
-                          label: c.name,
-                          icon: (
-                            <CircuitSymbol
-                              kind={c.kind}
-                              width={24}
-                              height={24}
-                            />
-                          ),
-                        })),
-                      },
-                      {
-                        id: "edit",
-                        label: "Edit",
-                        tools: [
-                          tool("undo", "Undo", "undo", !history.length),
-                          tool("redo", "Redo", "redo", !future.length),
-                          tool("delete", "Delete", "delete", !part),
-                        ],
-                      },
-                      {
-                        id: "test",
-                        label: "Inspect",
-                        tools: [
-                          tool("check", "Review", "view"),
-                          tool(
-                            "demo",
-                            running ? "Stop demo" : "Blink demo",
-                            "play",
-                          ),
-                          tool("export", "Export draft", "export"),
-                        ],
-                      },
+                      ...pcbWs.tools.map((g) => ({
+                        id: g.id,
+                        label: g.label,
+                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
+                      })),
+                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
                     ],
               },
             ]}
@@ -495,7 +430,7 @@ export default function App() {
             title: "Objects",
             icon: <AetherIcon name="layers" />,
             collection: true,
-            content: componentsOn ? wiring.componentLibrary : wiringOn ? wiring.objects : objects,
+            content: componentsOn ? wiring.componentLibrary : wiringOn ? wiring.objects : pcbOn ? pcbWs.objects : objects,
           },
           {
             id: "agent",
@@ -506,9 +441,9 @@ export default function App() {
         ], { features: "objects", advisor: "agent",  }, documentConnection, { historyTabStorageKey: "aether-io.history-tab", history: <IOHistoryPanel past={history} present={project} future={future} writable={persistence.file?.writable !== false} onGoTo={index => {
           const states = [...history, project, ...future];
           if (persistence.file?.writable === false || !Number.isInteger(index) || index < 0 || index >= states.length) return;
-          setHistory(states.slice(0, index)); setProject(states[index]); setFuture(states.slice(index + 1)); setSelected(''); setRunning(false);
+          setHistory(states.slice(0, index)); setProject(states[index]); setFuture(states.slice(index + 1)); setSelected('');
         }}/> }), { advisor: "agent" })}
-        rightPanels={[
+        rightPanels={pcbOn ? [{ id: "properties", title: "Properties", icon: <AetherIcon name="settings" />, content: pcbWs.properties }] : [
           componentsOn
             ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.componentLibrary }
             : wiringOn
@@ -531,7 +466,12 @@ export default function App() {
               {wiring.canvas}
               <div className="io-bottom">{wiring.reports}</div>
             </>
-          ) : !isCanvas ? (
+          ) : pcbOn ? (
+            <>
+              {pcbWs.canvas}
+              <div className="io-bottom">{pcbWs.reports}</div>
+            </>
+          ) : (
             <WorkflowPanels
               workspace={workspace}
               project={project}
@@ -539,105 +479,6 @@ export default function App() {
               selected={selected}
               onSelect={setSelected}
             />
-          ) : (
-            <CircuitCanvas
-              key={workspace + wireMode}
-              project={project}
-              workspace={workspace}
-              selected={selected}
-              onSelect={setSelected}
-              wireMode={wireMode}
-              running={running}
-              onMove={(id, pos) =>
-                change({
-                  ...project,
-                  parts: project.parts.map((p) =>
-                    p.id === id
-                      ? {
-                          ...p,
-                          [workspace === "pcb" ? "board" : "position"]: pos,
-                        }
-                      : p,
-                  ),
-                })
-              }
-              onPlace={place}
-              onConnect={(a, b) => change(connect(project, a, b))}
-            />
-          )}
-          {isCanvas && !wiringOn && (
-            <div className="io-bottom">
-              <div className="io-bottom-tabs">
-                {[
-                  ["signals", "Signals"],
-                  ["bom", "Components"],
-                  ["review", "Review"],
-                ].map(([id, label]) => (
-                  <Button
-                    key={id}
-                    aria-pressed={bottom === id}
-                    onClick={() => setBottom(id)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-                <span>
-                  {running
-                    ? "Scripted demonstration running"
-                    : "Design preview"}
-                </span>
-              </div>
-              {bottom === "signals" ? (
-                <SignalMonitor
-                  caption={
-                    running
-                      ? "Blink demo · illustrative, not simulated"
-                      : "Example signal trace · not measured"
-                  }
-                  duration="2 s"
-                  traces={[
-                    {
-                      id: "gpio",
-                      label: "GPIO2 · example digital output",
-                      values: Array.from(
-                        { length: 80 },
-                        (_, i) => Math.floor(i / 10) % 2,
-                      ),
-                    },
-                    {
-                      id: "power",
-                      label: "3V3 · example supply",
-                      values: [1, 1, 1, 1],
-                      color: "var(--aether-color-ok)",
-                    },
-                  ]}
-                />
-              ) : bottom === "bom" ? (
-                <div className="io-bottom-scroll">
-                  <DataTable
-                    ariaLabel="Bill of materials"
-                    rows={project.parts}
-                    rowID={(p) => p.id}
-                    selectedIDs={new Set([selected])}
-                    onSelect={(ids) => setSelected(ids[0] ?? "")}
-                    columns={[
-                      { id: "id", header: "Ref", cell: (p) => p.id },
-                      { id: "name", header: "Component", cell: (p) => p.name },
-                      { id: "value", header: "Value", cell: (p) => p.value },
-                    ]}
-                  />
-                </div>
-              ) : (
-                <div className="io-review">
-                  <strong>Connection inventory</strong>
-                  <p>
-                    {project.parts.length} components · {project.wires.length}{" "}
-                    saved connections. Electrical rule checking and board
-                    manufacturability checks are not yet available.
-                  </p>
-                </div>
-              )}
-            </div>
           )}
         </div>
       </WorkspaceShell>

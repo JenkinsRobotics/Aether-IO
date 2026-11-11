@@ -1,6 +1,7 @@
 import type { CircuitSymbolKind } from "@aether/ui";
 import type { WorkflowSettings } from "./workflow-settings";
 import type { BoardDef, Diagram } from "./wiring/model";
+import type { Pcb } from "./pcb/model";
 export type Workspace =
   | "components"
   | "schematic"
@@ -37,6 +38,8 @@ export interface Project {
   diagram?: Diagram;
   /** Schematic section: component-level sheet on the same engine as the wiring diagram. */
   schematic?: Diagram;
+  /** PCB section: board outline, footprint placement, tracks and vias (nets come from the schematic). */
+  pcb?: Pcb;
   /** Component library section: reusable boards (e.g. "My boards.aetherio"). */
   library?: BoardDef[];
 }
