@@ -625,7 +625,7 @@ textarea {
 
 .io-template-preview { display: block; border-radius: 6px; overflow: hidden; line-height: 0; box-shadow: 0 0 0 1px var(--aether-color-border); }
 .io-wiring-hud { left: calc(var(--aui-workspace-inset-left, 0px) + 12px); right: calc(var(--aui-workspace-inset-right, 0px) + 12px); }
-.io-wiring-hud-top { top: calc(var(--aui-workspace-inset-top, 0px) + 6px); }
+.io-wiring-hud-top { top: calc(var(--aui-studio-header-height, 0px) + var(--aui-workspace-inset-top, 0px) + 6px); }
 
 /* IO list table (device inspector + board builder) */
 .io-pin-table { display: grid; gap: 6px; }

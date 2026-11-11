@@ -44,7 +44,7 @@ export function WiringCanvas(props: CanvasProps) {
     // Fit inside the area the floating panels leave free.
     const css = getComputedStyle(el);
     const inset = (side: string) => parseFloat(css.getPropertyValue(`--aui-workspace-inset-${side}`)) || 0;
-    const l = inset("left"), r = inset("right"), top = inset("top") + 30, b = 46;
+    const l = inset("left"), r = inset("right"), top = inset("top") + (parseFloat(css.getPropertyValue("--aui-studio-header-height")) || 0) + 30, b = 46;
     const w = Math.max(200, el.clientWidth - l - r), h = Math.max(150, el.clientHeight - top - b);
     const zoom = Math.min(w / sheet.w, h / sheet.h) * 0.97;
     setView({ zoom, x: l + (w - sheet.w * zoom) / 2, y: top + (h - sheet.h * zoom) / 2 });

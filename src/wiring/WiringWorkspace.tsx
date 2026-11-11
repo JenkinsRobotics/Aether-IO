@@ -19,6 +19,8 @@ import {
 import { exportSVG, exportWireList, printPDF, save } from "./export";
 
 export interface WiringTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
+/** A ribbon group; `tab` names the ribbon tab it sits on. */
+export interface ToolGroup { id: string; label: string; tab: string; tools: WiringTool[] }
 
 export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, notice, openWorkspace }: {
   diagram: Diagram | undefined; name: string; onChange: (d: Diagram) => void; notice: (text: string) => void;
@@ -94,8 +96,8 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     setSelected(new Set([n.id]));
   };
 
-  const tools: { id: string; label: string; tools: WiringTool[] }[] = [
-    { id: "add", label: "Add", tools: [
+  const tools: ToolGroup[] = [
+    { id: "add", label: "Add", tab: "Design", tools: [
       { id: "wiring:board", label: "New board", icon: "cpu" },
       { id: "wiring:frame", label: "Group box", icon: "rectangle-dashed" },
       { id: "wiring:note", label: "Text", icon: "text" },
@@ -103,22 +105,23 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
       { id: "wiring:power", label: "Power", icon: "bolt" },
       { id: "wiring:ground", label: "Ground", icon: "arrow-down" },
     ] },
-    { id: "edit", label: "Edit", tools: [
+    { id: "edit", label: "Edit", tab: "Design", tools: [
       { id: "wiring:duplicate", label: "Duplicate", icon: "duplicate", disabled: !d.devices.some((v) => selected.has(v.id)) },
       { id: "wiring:delete", label: "Delete", icon: "delete", disabled: !selected.size },
     ] },
-    { id: "view", label: "View", tools: [
-      { id: "wiring:numbers", label: "Wire numbers", icon: "list-numbered", active: showNumbers },
-      { id: "wiring:animate", label: animate ? "Pause flow" : "Show flow", icon: animate ? "pause" : "play", active: animate },
-      { id: "wiring:fit", label: "Fit sheet", icon: "fit" },
-    ] },
-    { id: "output", label: "Output", tools: [
+    { id: "output", label: "Output", tab: "Output", tools: [
       { id: "wiring:pdf", label: "Print / PDF", icon: "file-pdf" },
       { id: "wiring:svg", label: "Export SVG", icon: "file-vector" },
       { id: "wiring:csv", label: "Wire list CSV", icon: "file-spreadsheet" },
       { id: "wiring:kicad-net", label: "KiCad netlist", icon: "file-code" },
       { id: "wiring:spice", label: "SPICE netlist", icon: "pulse" },
     ] },
+  ];
+  // View toggles live in the right-side tray, not the ribbon (as in Aether CAD).
+  const viewTools: WiringTool[] = [
+    { id: "wiring:fit", label: "Fit sheet", icon: "fit" },
+    { id: "wiring:numbers", label: "Wire numbers", icon: "list-numbered", active: showNumbers },
+    { id: "wiring:animate", label: animate ? "Pause flow" : "Show flow", icon: animate ? "pause" : "play", active: animate },
   ];
   const command = (id: string) => {
     switch (id) {
@@ -235,18 +238,18 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     };
     input.click();
   };
-  const componentTools: { id: string; label: string; tools: WiringTool[] }[] = [
-    { id: "board", label: "Board", tools: [
+  const componentTools: ToolGroup[] = [
+    { id: "board", label: "Board", tab: "Board", tools: [
       { id: "component:new", label: "New board", icon: "plus" },
       { id: "component:duplicate", label: "Duplicate", icon: "duplicate", disabled: !editing },
       { id: "component:delete", label: "Delete", icon: "delete", disabled: source !== "user" },
     ] },
-    { id: "kicad", label: "KiCad", tools: [
+    { id: "kicad", label: "KiCad", tab: "Exchange", tools: [
       { id: "component:kicad-import", label: "Import symbols", icon: "import" },
       { id: "component:kicad-export", label: "Export symbol", icon: "export", disabled: !editing || editing.style !== "block" },
       { id: "component:kicad-export-all", label: "Export My boards", icon: "file-download", disabled: !userBoards.length },
     ] },
-    { id: "use", label: "Use", tools: [
+    { id: "use", label: "Use", tab: "Board", tools: [
       { id: "component:place", label: "Place in wiring", icon: "link", disabled: !editing },
       { id: "component:save", label: "Save to My boards", icon: "save", disabled: source !== "document" },
     ] },
@@ -273,7 +276,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     libraryHome={boardLibrary.where === "file" ? `${LIBRARY_FILE} in My files` : boardLibrary.where === "loading" ? "My boards (opening…)" : "this browser (no Studio or local folder connected)"} />;
 
   return {
-    canvas, objects, library, properties, reports, tools, selected,
+    canvas, objects, library, properties, reports, tools, viewTools, selected,
     command: (id: string) => (id.startsWith("component:") ? componentCommand(id) : command(id)),
     componentTools, componentLibrary, componentEditor, componentProperties,
   };

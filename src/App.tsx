@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AetherIcon,
   StudioDocumentBar as DocumentBar,
-  WorkspaceSwitcher, WorkspaceFileBar, NewFileDialog,
+  WorkspaceFileBar, NewFileDialog, FloatingToolbar, IconButton,
   MenuButton,
   StudioWorkspace as WorkspaceShell,
   standardAuxiliaryPanels,
@@ -92,6 +92,9 @@ export default function App() {
     [notice, setNotice] = useState("Ready"),
     [saved, setSaved] = useState(true);
   const [documentIdentity,setDocumentIdentity]=useState('initial');
+  const [ribbonTab, setRibbonTab] = useState("design");
+  const [placement, setPlacementState] = useState<"floating" | "docked">(() => { try { return localStorage.getItem("aether-io.toolbar-placement") === "docked" ? "docked" : "floating"; } catch { return "floating"; } });
+  const setPlacement = (p: "floating" | "docked") => { setPlacementState(p); try { localStorage.setItem("aether-io.toolbar-placement", p); } catch { /* per-viewer convenience only */ } };
   const hosted=isLocalDocument()||isStudioHosted();
   const persistence=useHostedDocument({app:'io',identity:documentIdentity,text:project?JSON.stringify(project):null,name:`${project?.name??'Untitled circuit'}.aetherio`,onLoad:(text,file)=>{
     const loaded=JSON.parse(text) as Project;
@@ -262,8 +265,23 @@ export default function App() {
         else if (id === "studio") location.assign("/");
         else command(id);
       }}><AetherIcon name="menu" /></MenuButton>;
+  // Ribbon tabs: each workspace's groups, by the tab they name (Aether CAD's integrated ribbon).
+  const groups: { id: string; label: string; tab: string; tools: { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }[] }[] =
+    componentsOn ? wiring.componentTools : wiringOn ? wiring.tools : pcbOn ? pcbWs.tools
+      : [{ id: "project", label: "Project", tab: workspace === "firmware" ? "Develop" : "Prepare", tools: [
+          { id: "export", label: "Save project", icon: "export" },
+          ...(workspace === "firmware" ? [{ id: "compile", label: "Compile (not connected yet)", icon: "play" as AetherIconName, disabled: true }] : []),
+        ] }];
+  const ribbonTabs = [...new Set(groups.map((g) => g.tab))].map((tab) => ({
+    id: tab.toLowerCase(), label: tab,
+    groups: groups.filter((g) => g.tab === tab).map((g) => ({ id: g.id, label: g.label, tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })) })),
+  }));
+  const viewTools = wiringOn ? wiring.viewTools : pcbOn ? pcbWs.viewTools : [];
   const header = (
-    <DocumentBar className="io-document-bar" defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "io", name: "Aether IO", onHome: event => { if(event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return; event.preventDefault(); goHome(); }, onSettings: () => setSettings(true) }} documentName={project?.name} viewControls={<>
+    <DocumentBar className="io-document-bar" defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "io", name: "Aether IO", onHome: event => { if(event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return; event.preventDefault(); goHome(); }, onSettings: () => setSettings(true) }} documentName={project?.name} trailing={project ? <div role="group" aria-label="History">
+      <IconButton label="Undo" appearance="glyph" disabled={!history.length} onClick={undo}><AetherIcon name="undo" /></IconButton>
+      <IconButton label="Redo" appearance="glyph" disabled={!future.length} onClick={redo}><AetherIcon name="redo" /></IconButton>
+    </div> : undefined} viewControls={<>
       <div className="aui-studio-chrome-group">
         <StudioModeButton preset={preset} onChange={setPreset} />
         <SidebarDesignMenu value={sidebar} onChange={setSidebar} />
@@ -342,8 +360,8 @@ export default function App() {
         open(createProject(name,true));setCreatingDocument(false);
       }}/>}
       <WorkspaceShell
-        workspaceControls={<WorkspaceSwitcher workspaces={workspaces} workspaceID={workspace} onSelect={id=>{setWorkspace(id as Workspace);}}/>}
-        toolbarSpan="center" pinnedPanels={["objects"]} defaultOpenLeft={["objects"]}
+        toolbarSpan={placement === "docked" ? "window" : "center"} toolPosition={placement === "docked" ? "top" : "bottom"}
+        pinnedPanels={["objects"]} defaultOpenLeft={["objects"]}
         bottom={<WorkspaceFileBar fileActions={fileActions} tabs={[{id:project.id,label:project.name,status:hosted?(persistence.state.phase==='saved'?'Saved':persistence.state.phase==='saving'||persistence.state.phase==='pending'?'Saving…':persistence.ready?'Not saved':'Opening…'):(saved?'Saved locally':'Unsaved changes'),statusTitle:persistence.state.message,icon:<AetherIcon name="file-circuit"/>}]} activeID={project.id} onSelect={()=>{}} onAdd={()=>setCreatingDocument(true)} addLabel="Create new circuit" trailing={<span className="aui-workspace-file-status" role="status">{notice}</span>}
           manager={{connection:documentConnection,activeID:selected,documentGroups:[{id:"components",label:"Components",items:project.parts.map(part=>({id:part.id,name:`${part.id} · ${part.name}`,kind:"component",detail:part.kind,icon:<CircuitSymbol kind={part.kind}/>}))}],onOpenItem:item=>setSelected(item.id)}}/>}
         contentPresentation={isCanvas ? "canvas" : "framed"}
@@ -355,75 +373,15 @@ export default function App() {
           properties: { placement: "docked" },
         }}
         toolbar={
-          <WorkspaceRibbon compactTools defaultDensity="compact" workspaceLayout="none"
-            workspaceID={workspace}
-            workspaces={[]}
-            onWorkspaceSelect={(id) => {
-              setWorkspace(id as Workspace);
-            }}
-            activeTabID="tools"
-            onTabSelect={() => {}}
-            onCommand={command}
-            tabs={[
-              {
-                id: "tools",
-                label:
-                  workspace === "firmware"
-                    ? "DEVELOP"
-                    : isCanvas
-                      ? "DESIGN"
-                      : "PREPARE",
-                groups: componentsOn
-                  ? [
-                      ...wiring.componentTools.map((g) => ({
-                        id: g.id,
-                        label: g.label,
-                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
-                      })),
-                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
-                    ]
-                  : wiringOn
-                  ? [
-                      ...wiring.tools.map((g) => ({
-                        id: g.id,
-                        label: g.label,
-                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
-                      })),
-                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
-                    ]
-                  : !pcbOn
-                  ? [
-                      {
-                        id: "firmware",
-                        label: "Project",
-                        tools: [
-                          tool("export", "Save project", "export"),
-                          tool("undo", "Undo", "undo", !history.length),
-                          tool("redo", "Redo", "redo", !future.length),
-                          ...(workspace === "firmware"
-                            ? [
-                                {
-                                  ...tool("compile", "Compile", "play", true),
-                                  disabledReason:
-                                    "Compiler integration is not connected.",
-                                },
-                              ]
-                            : []),
-                        ],
-                      },
-                    ]
-                  : [
-                      ...pcbWs.tools.map((g) => ({
-                        id: g.id,
-                        label: g.label,
-                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
-                      })),
-                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
-                    ],
-              },
-            ]}
-          />
+          <WorkspaceRibbon variant={placement} appearance="glass" workspaceLayout="column"
+            workspaces={workspaces} workspaceID={workspace} onWorkspaceSelect={(id) => setWorkspace(id as Workspace)}
+            tabs={ribbonTabs} activeTabID={ribbonTabs.some((t) => t.id === ribbonTab) ? ribbonTab : ribbonTabs[0].id} onTabSelect={setRibbonTab}
+            onCommand={command} onPlacementChange={setPlacement} moreLabel="Tool bar options" />
         }
+        sideBottom={{ right: viewTools.length ? (
+          <FloatingToolbar variant="document" ariaLabel="View tools" groups={[{ id: "view", label: "View", actions: viewTools.map((x) => ({ id: x.id, label: x.label, icon: <AetherIcon name={x.icon} />, pressed: !!x.active })) }]}
+            onAction={command} />
+        ) : null }}
         leftPanels={standardAuxiliaryPanels(standardWorkspacePanels([
           {
             id: "objects",

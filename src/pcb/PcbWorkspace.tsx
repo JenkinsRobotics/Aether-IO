@@ -65,19 +65,22 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
     notice(errors.length ? `Fabrication files saved, but DRC reports ${errors.length} error${errors.length === 1 ? "" : "s"}. Fix them before ordering.` : `Fabrication files saved: Gerber X2 (7 layers), Excellon drill, pick-and-place and BOM.`);
   };
 
-  const tools: { id: string; label: string; tools: PcbTool[] }[] = [
-    { id: "board", label: "Board", tools: [{ id: "pcb:sync", label: "Update from schematic", icon: "refresh" }, { id: "pcb:fit", label: "Fit board", icon: "fit" }] },
-    { id: "mode", label: "Edit", tools: [
+  const tools: { id: string; label: string; tab: string; tools: PcbTool[] }[] = [
+    { id: "board", label: "Board", tab: "Layout", tools: [{ id: "pcb:sync", label: "Update from schematic", icon: "refresh" }] },
+    { id: "mode", label: "Edit", tab: "Layout", tools: [
       { id: "pcb:select", label: "Select", icon: "cursor", active: mode === "select" },
       { id: "pcb:route", label: "Route", icon: "spline", active: mode === "route" },
       { id: "pcb:via", label: "Via", icon: "dot-circle", active: mode === "via" },
-      { id: "pcb:layer", label: layer === "F.Cu" ? "Top layer" : "Bottom layer", icon: "stack", active: layer === "B.Cu" },
       { id: "pcb:pour", label: "Pour", icon: "rectangle-inset", active: mode === "pour" },
       { id: "pcb:text", label: "Text", icon: "text", active: mode === "text" },
       { id: "pcb:rotate", label: "Rotate", icon: "rotate", disabled: !pcb.parts.some((p) => p.id === selected) && !text },
       { id: "pcb:delete", label: "Delete", icon: "delete", disabled: !selected || pcb.parts.some((p) => p.id === selected) },
     ] },
-    { id: "out", label: "Output", tools: [{ id: "pcb:fab", label: "Fabrication files", icon: "package" }] },
+    { id: "out", label: "Output", tab: "Output", tools: [{ id: "pcb:fab", label: "Fabrication files", icon: "package" }] },
+  ];
+  const viewTools: PcbTool[] = [
+    { id: "pcb:fit", label: "Fit board", icon: "fit" },
+    { id: "pcb:layer", label: layer === "F.Cu" ? "Viewing top layer" : "Viewing bottom layer", icon: "stack", active: layer === "B.Cu" },
   ];
   const command = (id: string) => {
     switch (id) {
@@ -202,7 +205,7 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       </div>
     </div>
   );
-  return { canvas, objects, properties, reports, tools, command };
+  return { canvas, objects, properties, reports, tools, viewTools, command };
 }
 
 function Finding({ v, onSelect }: { v: Violation; onSelect: () => void }) {
@@ -274,7 +277,7 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     if (!el) return;
     const css = getComputedStyle(el);
     const inset = (s: string) => parseFloat(css.getPropertyValue(`--aui-workspace-inset-${s}`)) || 0;
-    const l = inset("left"), r = inset("right"), t = inset("top") + 30, b = 30;
+    const l = inset("left"), r = inset("right"), t = inset("top") + (parseFloat(css.getPropertyValue("--aui-studio-header-height")) || 0) + 30, b = 30;
     const w = Math.max(200, el.clientWidth - l - r), h = Math.max(150, el.clientHeight - t - b);
     const zoom = Math.min(w / (ext.w * PX), h / (ext.h * PX)) * 0.95;
     setView({ zoom, x: l + (w - ext.w * PX * zoom) / 2 - ext.x * PX * zoom, y: t + (h - ext.h * PX * zoom) / 2 - ext.y * PX * zoom });
