@@ -4,6 +4,6 @@
   "source_branch": "alpha-0.1",
   "package": "package.json",
   "frontend": "dist",
-  "worker": null,
+  "worker": "service/aether_io_service/runtime/native-worker.json",
   "downloads": null
 }
