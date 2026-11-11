@@ -210,7 +210,7 @@ export function runDocumentCommand(command: string, project: Project, input: unk
     case "io.sheet.update": {
       const { key, d } = sheetOf(project, args.sheet);
       const title = { ...d.sheet.title, ...opt(args, "title", String), ...opt(args, "drawing", String), ...opt(args, "revision", String), ...opt(args, "company", String) };
-      const sheet = { ...d.sheet, title, ...opt(args, "theme", String), ...opt(args, "size", (x) => x as Diagram["sheet"]["size"]), ...(Object.hasOwn(args, "view") ? { deviceView: args.view as Diagram["sheet"]["deviceView"] } : {}) };
+      const sheet = { ...d.sheet, title, ...opt(args, "theme", String), ...opt(args, "size", (x) => x as Diagram["sheet"]["size"]), ...(Object.hasOwn(args, "view") ? { deviceView: args.view as Diagram["sheet"]["deviceView"] } : {}), ...(Object.hasOwn(args, "jumps") ? { jumps: args.jumps ? true : undefined } : {}) };
       return write({ [key]: { ...d, sheet } });
     }
     case "io.pcb.sync": {

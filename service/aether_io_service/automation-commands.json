@@ -741,7 +741,7 @@
  {
   "id": "io.sheet.update",
   "title": "Update sheet",
-  "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view or title block. Undoable.",
+  "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view, title block, or jumps (draw wires marked as jump traces as labelled stubs; off draws every trace). Undoable.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -812,6 +812,9 @@
     "company": {
      "type": "string",
      "maxLength": 120
+    },
+    "jumps": {
+     "type": "boolean"
     }
    },
    "required": [

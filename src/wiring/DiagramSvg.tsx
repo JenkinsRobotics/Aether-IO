@@ -54,6 +54,7 @@ export interface DiagramView {
 /** Reference (break) wires grouped per pin, so a shared rail gets one labelled stub. */
 function referenceStubs(d: Diagram) {
   const by = new Map<string, { key: string; wires: string[]; others: string[] }>();
+  if (!d.sheet.jumps) return [];
   for (const w of d.wires) if (w.reference) for (const [here, there] of [[w.from, w.to], [w.to, w.from]]) {
     const e = by.get(here) ?? { key: here, wires: [], others: [] };
     e.wires.push(w.id); e.others.push(there);

@@ -78,7 +78,7 @@ export function routeAll(d: Diagram, preview?: (key: string) => (P & { side: Sid
   const boxes: Box[] = d.devices.flatMap((v) => { const b = deviceBox(d, v); return b ? [{ x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 }] : []; });
   const out: Routed[] = [];
   for (const w of d.wires) {
-    if (w.reference) continue;
+    if (w.reference && d.sheet.jumps) continue; // drawn as jump stubs instead
     const a = at(w.from), b = at(w.to);
     if (!a || !b) continue;
     const n = net.get(w.from);

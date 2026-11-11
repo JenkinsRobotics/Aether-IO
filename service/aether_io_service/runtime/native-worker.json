@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "io",
   "entry": "runner.mjs",
-  "sha256": "e7845d922e79d53e79d65dd7b9b4abb849ca32d02f60bd4728e32e3532f67a43",
+  "sha256": "fc6365e5d5432570bd9149cdd24a290f3663f2d9a6781e3385963d7f6f8ea01b",
   "commands": [
     {
       "id": "io.document.inspect",
@@ -746,7 +746,7 @@
     {
       "id": "io.sheet.update",
       "title": "Update sheet",
-      "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view or title block. Undoable.",
+      "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view, title block, or jumps (draw wires marked as jump traces as labelled stubs; off draws every trace). Undoable.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -817,6 +817,9 @@
           "company": {
             "type": "string",
             "maxLength": 120
+          },
+          "jumps": {
+            "type": "boolean"
           }
         },
         "required": [

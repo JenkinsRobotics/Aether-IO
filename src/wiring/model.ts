@@ -83,7 +83,7 @@ export interface Wire {
   gauge?: string;
   /** Position of the movable middle segment (x for horizontal runs, y for vertical). */
   mid?: number;
-  /** Drawn as two labelled stubs instead of a full run (off-page style reference). */
+  /** A jump trace: drawn as two labelled stubs instead of a full run when the sheet shows jump traces. */
   reference?: boolean;
   /** Drawn dotted: designed but not yet wired or verified on the bench. */
   planned?: boolean;
@@ -105,7 +105,9 @@ export type SheetSize = "letter" | "tabloid" | "infinite";
 export interface Diagram {
   version: 1;
   /** theme: the background the document opens with (node grid, paper, …); viewers may switch. */
-  sheet: { size: SheetSize; title: TitleBlock; theme?: string; deviceView?: DeviceView };
+  sheet: { size: SheetSize; title: TitleBlock; theme?: string; deviceView?: DeviceView;
+    /** Draw wires marked as jump traces as labelled stubs ("jump to …") instead of full runs. Off: every trace is drawn. */
+    jumps?: boolean };
   boards: Record<string, BoardDef>;
   devices: Device[];
   wires: Wire[];

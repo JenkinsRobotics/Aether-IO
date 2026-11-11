@@ -817,7 +817,7 @@ const catalogText = `[
  {
   "id": "io.sheet.update",
   "title": "Update sheet",
-  "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view or title block. Undoable.",
+  "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view, title block, or jumps (draw wires marked as jump traces as labelled stubs; off draws every trace). Undoable.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -888,6 +888,9 @@ const catalogText = `[
     "company": {
      "type": "string",
      "maxLength": 120
+    },
+    "jumps": {
+     "type": "boolean"
     }
    },
    "required": [
@@ -2644,7 +2647,7 @@ function runDocumentCommand(command, project, input) {
     case "io.sheet.update": {
       const { key, d } = sheetOf(project, args.sheet);
       const title = { ...d.sheet.title, ...opt(args, "title", String), ...opt(args, "drawing", String), ...opt(args, "revision", String), ...opt(args, "company", String) };
-      const sheet = { ...d.sheet, title, ...opt(args, "theme", String), ...opt(args, "size", (x) => x), ...Object.hasOwn(args, "view") ? { deviceView: args.view } : {} };
+      const sheet = { ...d.sheet, title, ...opt(args, "theme", String), ...opt(args, "size", (x) => x), ...Object.hasOwn(args, "view") ? { deviceView: args.view } : {}, ...Object.hasOwn(args, "jumps") ? { jumps: args.jumps ? true : void 0 } : {} };
       return write({ [key]: { ...d, sheet } });
     }
     case "io.pcb.sync": {

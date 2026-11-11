@@ -80,6 +80,10 @@ an error and under 20% headroom a warning. A part with power pins on several rai
 load on each (conservative). "Number wires by net" gives every wire on one net the same
 number from 100; any wire number can be edited.
 
+**Jump traces.** Any wire can be marked as a jump trace. By default every trace is drawn in
+full; the view tray's jump-trace toggle (a sheet setting, so prints and exports follow it)
+draws marked wires as labelled "→ M1, M2…" stubs instead, grouped per pin.
+
 **Agent, CLI and MCP (new).** One command API with 19 commands (inspect, checks, design review, netlist
 export, devices, wires, sheets, PCB sync/board/place/track/pour/text) drives the in-app
 Aether Agent (Studio's provider connection; each command is one undo step; Ask/Plan get the

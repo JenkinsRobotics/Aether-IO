@@ -129,6 +129,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     { id: "wiring:animate", label: animate ? "Pause flow animation" : "Animate flow", icon: animate ? "pause" : "play", active: animate },
     { id: "wiring:arrows", label: arrows ? "Hide flow arrows" : "Show flow arrows on every line", icon: "arrow-right", active: arrows },
     { id: "wiring:grid", label: showGrid ? "Hide grid" : "Show grid", icon: "grid-dots", active: showGrid },
+    { id: "wiring:jumps", label: d.sheet.jumps ? "Show jump traces as full wires" : `Draw jump traces as stubs (${d.wires.filter((w) => w.reference).length} marked)`, icon: "link", active: !!d.sheet.jumps },
   ];
   const command = (id: string) => {
     switch (id) {
@@ -146,6 +147,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
       case "wiring:animate": setAnimate((v) => !v); return true;
       case "wiring:arrows": setArrows((v) => !v); return true;
       case "wiring:grid": setShowGrid((v) => !v); return true;
+      case "wiring:jumps": onChange({ ...d, sheet: { ...d.sheet, jumps: !d.sheet.jumps || undefined } }); notice(d.sheet.jumps ? "Every trace is drawn in full." : "Wires marked as jump traces are drawn as labelled stubs. Prints and exports follow this sheet setting."); return true;
       case "wiring:renumber": onChange(numberWiresByNet(d)); setShowNumbers(true); notice("Wires numbered by net from 100: every wire on one net shares its number. Edit any number in the wire's properties."); return true;
       case "wiring:fit": setFitSignal((n) => n + 1); return true;
       case "wiring:pdf": printPDF(d, name); notice("Print opened. Choose Save as PDF to keep it as vector artwork."); return true;
@@ -392,7 +394,7 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
           </FieldRow>
           <FieldRow label="Wire number"><TextField aria-label="Wire number" placeholder={`W${d.wires.findIndex((x) => x.id === wire.id) + 1}`} value={wire.number ?? ""} onChange={(e) => set("wires", wire.id, { number: e.target.value || undefined })} /></FieldRow>
           <FieldRow label="Gauge"><TextField aria-label="Gauge" placeholder="e.g. 18 AWG" value={wire.gauge ?? ""} onChange={(e) => set("wires", wire.id, { gauge: e.target.value || undefined })} /></FieldRow>
-          <Checkbox label="Draw as reference (labelled break instead of a full run)" checked={!!wire.reference} onChange={(e) => set("wires", wire.id, { reference: e.target.checked || undefined })} />
+          <Checkbox label="Jump trace (labelled stubs when the sheet shows jump traces)" checked={!!wire.reference} onChange={(e) => set("wires", wire.id, { reference: e.target.checked || undefined })} />
           <Checkbox label="Planned — dotted until wired and verified" checked={!!wire.planned} onChange={(e) => set("wires", wire.id, { planned: e.target.checked || undefined })} />
           <FieldRow label="Line type">
             <SelectField aria-label="Line type" value={wire.line ?? ""} options={[{ value: "", label: "Wire" }, ...LINE_KINDS.map((k) => ({ value: k.id, label: k.label }))]}

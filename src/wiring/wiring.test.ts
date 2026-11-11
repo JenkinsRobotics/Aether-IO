@@ -282,3 +282,12 @@ test("routing the densest example stays fast", async () => {
   for (let i = 0; i < 5; i++) routeAll(d);
   expect((performance.now() - t0) / 5).toBeLessThan(60);
 });
+
+test("jump traces: drawn in full by default, as stubs only when the sheet asks", async () => {
+  const { EXAMPLES } = await import("./examples");
+  const d = EXAMPLES.find((e) => e.id === "servo-rig")!.make();
+  const marked = d.wires.filter((w) => w.reference).length;
+  expect(marked).toBeGreaterThan(0);
+  expect(routeAll(d)).toHaveLength(d.wires.length); // every trace routed
+  expect(routeAll({ ...d, sheet: { ...d.sheet, jumps: true } })).toHaveLength(d.wires.length - marked);
+});

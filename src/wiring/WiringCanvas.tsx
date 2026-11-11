@@ -236,7 +236,7 @@ export function WiringCanvas(props: CanvasProps) {
   };
 
   // Middle-segment handle for the one selected wire.
-  const selWire = selected.size === 1 ? preview.wires.find((w) => selected.has(w.id) && !w.reference) : undefined;
+  const selWire = selected.size === 1 ? preview.wires.find((w) => selected.has(w.id) && !(w.reference && d.sheet.jumps)) : undefined;
   let handle: P | null = null;
   if (selWire) {
     const pts = routeAll(preview).find((r) => r.id === selWire.id)?.points ?? [];
