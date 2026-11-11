@@ -2,8 +2,8 @@
 // so what prints is exactly what is on screen (in the chosen theme).
 import { Fragment, type ReactNode } from "react";
 import {
-  HEADER, SHEETS, STUB, TAGS, WIRE_COLORS, describePin, endpointOf, nets, pinPoint, splitKey, wireNumber,
-  type BoardDef, type Device, type Diagram, type PinType, type SymbolKind, type Glyph,
+  SHEETS, STUB, TAGS, WIRE_COLORS, describePin, deviceShape, endpointOf, nets, pinPoint, splitKey, viewOf, wireNumber,
+  type BoardDef, type Device, type Diagram, type PinType, type Shape, type SymbolKind, type Glyph,
 } from "./model";
 import { hops, labelPoint, routeAll, wirePath, type P } from "./route";
 
@@ -172,7 +172,7 @@ export function DiagramSvg({ diagram: d, theme: t, view = {}, width, height, chi
           <g key={v.id} opacity={dimDevice(v.id) ? 0.35 : 1}>
             {b.style === "symbol"
               ? <SymbolDevice v={v} b={b} t={t} selected={!!view.selected?.has(v.id)} interactive={view.interactive} connected={connected} />
-              : <BlockDevice v={v} b={b} t={t} selected={!!view.selected?.has(v.id)} interactive={view.interactive} connected={connected} />}
+              : <BlockDevice v={v} b={b} t={t} shape={deviceShape(b, viewOf(d, v))} selected={!!view.selected?.has(v.id)} interactive={view.interactive} connected={connected} />}
           </g>
         );
       })}
@@ -221,57 +221,126 @@ function SheetFrame({ d, t }: { d: Diagram; t: Theme }) {
   );
 }
 
-function BlockDevice({ v, b, t, selected, interactive, connected }: { v: Device; b: BoardDef; t: Theme; selected: boolean; interactive?: boolean; connected: Set<string> }) {
+function BlockDevice({ v, b, t, shape: s, selected, interactive, connected }: { v: Device; b: BoardDef; t: Theme; shape: Shape; selected: boolean; interactive?: boolean; connected: Set<string> }) {
   const node = t.tagColors;
   const title = v.title || b.name;
+  const r = t.radius ? (s.view === "compact" ? 6 : 8) : 0;
+  const pins = b.pins.map((p) => ({ p, at: pinPoint(v, b, p.id, s.view)!, key: `${v.id}:${p.id}` }));
+  const hit = (key: string, at: { x: number; y: number }, label: string) =>
+    interactive && <circle data-pin={key} cx={at.x} cy={at.y} r={8} fill="transparent" style={{ cursor: "crosshair" }}><title>{`${v.tag} ${label} — drag to wire`}</title></circle>;
+
+  if (s.view === "pinout") {
+    // Board drawing: PCB, module and USB, header holes on the edges, function chips outside.
+    const pcb = node ? "#1d232b" : t.sheet ? "#24292f" : "#0b2545";
+    const silk = "#e9eef3";
+    return (
+      <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
+        <rect x={v.x} y={v.y} width={s.w} height={s.h} rx={10} fill={pcb} stroke={selected ? t.accent : "#0d1014"} strokeWidth={selected ? 2.4 : 1.2} />
+        <rect x={v.x + s.w * 0.16} y={v.y + 10} width={s.w * 0.68} height={50} rx={3} fill="#c5ccd4" stroke="#8b949e" />
+        <rect x={v.x + s.w * 0.22} y={v.y + 16} width={s.w * 0.56} height={20} rx={2} fill="#9aa3ad" />
+        <text x={v.x + s.w / 2} y={v.y + 50} fontSize={8} textAnchor="middle" fill="#2b3137" fontWeight={700}>{b.partNumber ?? "MODULE"}</text>
+        <rect x={v.x + s.w / 2 - 16} y={v.y + s.h - 26} width={32} height={26} rx={2} fill="#b8c0c8" stroke="#8b949e" />
+        <text x={v.x + s.w / 2} y={v.y + s.h - 40} fontSize={9.5} textAnchor="middle" fill={silk} fontWeight={700}>{clip(title, s.w / 6.2)}</text>
+        <text x={v.x + s.w / 2} y={v.y + s.h - 30} fontSize={8} textAnchor="middle" fill="#9aa5b1">{v.tag}</text>
+        {pins.map(({ p, at, key }) => {
+          const color = p.type ? PIN_COLORS[p.type] : "#8a96a3";
+          const out = p.side === "left" ? -1 : p.side === "right" ? 1 : 0;
+          const hole = { x: at.edge.x - out * 9, y: at.y };
+          const live = connected.has(key);
+          if (!out) return <g key={p.id}><circle cx={at.edge.x} cy={at.edge.y} r={3.5} fill="#d9b86c" />{hit(key, at, p.label)}</g>;
+          const chipW = s.reach - 30, numW = 22;
+          const chipX = out < 0 ? at.x : at.edge.x + 6 + numW;
+          const numX = out < 0 ? at.edge.x - 6 - numW : at.edge.x + 4;
+          return (
+            <g key={p.id}>
+              <circle cx={hole.x} cy={hole.y} r={4} fill="#d9b86c" stroke="#7a6430" strokeWidth={0.8} />
+              <circle cx={hole.x} cy={hole.y} r={1.6} fill={pcb} />
+              <text x={at.edge.x - out * 18} y={at.y + 3} fontSize={7} textAnchor={out < 0 ? "start" : "end"} fill={silk}>{p.label.split(" ")[0]}</text>
+              {p.number && <><rect x={numX} y={at.y - 7} width={numW} height={14} rx={3} fill="#3a4350" /><text x={numX + numW / 2} y={at.y + 3.2} fontSize={8} textAnchor="middle" fill="#fff">{p.number}</text></>}
+              <rect x={chipX} y={at.y - 7.5} width={chipW} height={15} rx={4} fill={color} opacity={live ? 1 : 0.8} />
+              <text x={chipX + chipW / 2} y={at.y + 3.4} fontSize={8.5} fontWeight={600} textAnchor="middle" fill="#0d1014">{clip(p.label, chipW / 5.4)}</text>
+              {hit(key, at, p.label)}
+            </g>
+          );
+        })}
+        {v.note && <text x={v.x + s.w / 2} y={v.y + s.h + 14} fontSize={9} textAnchor="middle" fill={t.subtext}>{v.note}</text>}
+      </g>
+    );
+  }
+
+  if (s.view === "schematic") {
+    // Schematic symbol: reference and value above, pin stubs with numbers outside, names inside.
+    const ink = t.tagColors ? t.ink : t.cardStroke;
+    return (
+      <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
+        <text x={v.x + s.w / 2} y={v.y - 22} fontSize={11} textAnchor="middle" fill={t.text}>{v.tag}</text>
+        <text x={v.x + s.w / 2} y={v.y - 8} fontSize={11} textAnchor="middle" fill={t.text}>{clip(title, s.w / 6)}</text>
+        <rect x={v.x} y={v.y} width={s.w} height={s.h} fill={t.tagColors ? t.card : t.sheet ? "#fffbe9" : t.card} stroke={selected ? t.accent : ink} strokeWidth={selected ? 2.2 : 1.4} />
+        {pins.map(({ p, at, key }) => {
+          const out = p.side === "left" ? -1 : p.side === "right" ? 1 : 0;
+          const anchor = out < 0 ? "start" : out > 0 ? "end" : "middle";
+          return (
+            <g key={p.id}>
+              <line x1={at.edge.x} y1={at.edge.y} x2={at.x} y2={at.y} stroke={ink} strokeWidth={1.2} />
+              <circle cx={at.x} cy={at.y} r={2} fill="none" stroke={ink} strokeWidth={1} />
+              {p.number && <text x={(at.edge.x + at.x) / 2} y={out ? at.y - 3.5 : at.y} fontSize={8.5} textAnchor="middle" fill={t.subtext}>{p.number}</text>}
+              <text x={out ? at.edge.x - out * 6 : at.x} y={out ? at.y + 3.4 : p.side === "top" ? at.edge.y + 14 : at.edge.y - 6} fontSize={s.font} textAnchor={anchor} fill={t.text}>{p.label}</text>
+              {hit(key, at, `${p.number ?? ""} ${p.label}`)}
+            </g>
+          );
+        })}
+        {v.note && <text x={v.x} y={v.y + s.h + 14} fontSize={9} fill={t.subtext}>{v.note}</text>}
+      </g>
+    );
+  }
+
+  // Block and compact: the titled card.
+  const compact = s.view === "compact";
   return (
     <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
-      <rect x={v.x} y={v.y} width={b.width} height={b.height} rx={t.radius ? 8 : 0} fill={t.card} stroke={selected ? t.accent : t.cardStroke} strokeWidth={selected ? 2 : node ? 1 : 1.4} />
+      <rect x={v.x} y={v.y} width={s.w} height={s.h} rx={r} fill={t.card} stroke={selected ? t.accent : t.cardStroke} strokeWidth={selected ? 2 : node ? 1 : 1.4} />
       {node ? (
         <>
-          <path d={`M${v.x + 8} ${v.y + 0.5}H${v.x + b.width - 8}A8 8 0 0 1 ${v.x + b.width - 0.5} ${v.y + 8}V${v.y + HEADER}H${v.x + 0.5}V${v.y + 8}A8 8 0 0 1 ${v.x + 8} ${v.y + 0.5}Z`} fill={t.cardHead} />
-          <rect x={v.x + 10} y={v.y + 8} width={8} height={8} rx={2} fill={categoryColor(b.category)} />
-          <text x={v.x + 24} y={v.y + 16} fontSize={11.5} fontWeight={600} fill={t.text}>{clip(title, b.width / 6.8 - 6)}</text>
-          <rect x={v.x + b.width - 10 - tagWidth(v.tag)} y={v.y + 6} width={tagWidth(v.tag)} height={13} rx={6.5} fill={t.bg} stroke={t.cardStroke} />
-          <text x={v.x + b.width - 10 - tagWidth(v.tag) / 2} y={v.y + 15.5} fontSize={8.5} fontWeight={700} textAnchor="middle" fill={t.subtext}>{v.tag}</text>
+          <path d={`M${v.x + r} ${v.y + 0.5}H${v.x + s.w - r}A${r} ${r} 0 0 1 ${v.x + s.w - 0.5} ${v.y + r}V${v.y + s.header}H${v.x + 0.5}V${v.y + r}A${r} ${r} 0 0 1 ${v.x + r} ${v.y + 0.5}Z`} fill={t.cardHead} />
+          <rect x={v.x + 8} y={v.y + s.header / 2 - 3.5} width={7} height={7} rx={2} fill={categoryColor(b.category)} />
+          <text x={v.x + 21} y={v.y + s.header / 2 + 4} fontSize={compact ? 9.5 : 11.5} fontWeight={600} fill={t.text}>{clip(title, s.w / (compact ? 5.8 : 6.8) - 6)}</text>
+          <text x={v.x + s.w - 8} y={v.y + s.header / 2 + 3.5} fontSize={8.5} fontWeight={700} textAnchor="end" fill={t.subtext}>{v.tag}</text>
         </>
       ) : (
         <>
-          <line x1={v.x} x2={v.x + b.width} y1={v.y + HEADER} y2={v.y + HEADER} stroke={t.cardStroke} strokeWidth={1.4} />
-          <text x={v.x + b.width / 2} y={v.y + 16} fontSize={11.5} textAnchor="middle" fill={t.text}>{clip(title, b.width / 6.6 - 2)}</text>
-          <text x={v.x + b.width} y={v.y - 4} fontSize={9} textAnchor="end" fill={t.subtext}>{v.tag}</text>
+          <line x1={v.x} x2={v.x + s.w} y1={v.y + s.header} y2={v.y + s.header} stroke={t.cardStroke} strokeWidth={1.4} />
+          <text x={v.x + s.w / 2} y={v.y + s.header / 2 + 4} fontSize={compact ? 9.5 : 11.5} textAnchor="middle" fill={t.text}>{clip(title, s.w / 6.6 - 2)}</text>
+          <text x={v.x + s.w} y={v.y - 4} fontSize={9} textAnchor="end" fill={t.subtext}>{v.tag}</text>
         </>
       )}
-      {b.glyph && b.glyph !== "board" && <BlockGlyph glyph={b.glyph} x={v.x + b.width / 2} y={v.y + HEADER + (b.height - HEADER) / 2} t={t} />}
-      {b.pins.map((p) => {
-        const at = pinPoint(v, b, p.id)!;
-        const key = `${v.id}:${p.id}`;
+      {!compact && b.glyph && b.glyph !== "board" && <BlockGlyph glyph={b.glyph} x={v.x + s.w / 2} y={v.y + s.header + (s.h - s.header) / 2} t={t} />}
+      {pins.map(({ p, at, key }) => {
         const live = connected.has(key);
         const inward = p.side === "left" ? 1 : p.side === "right" ? -1 : 0;
         const anchor = p.side === "left" ? "start" : p.side === "right" ? "end" : "middle";
-        const lx = at.x + inward * (node ? 10 : 12);
-        const ly = p.side === "top" ? at.y + 18 : p.side === "bottom" ? at.y - 10 : at.y + 3.8;
+        const lx = at.x + inward * (node || compact ? 9 : 12);
+        const ly = p.side === "top" ? at.y + 16 : p.side === "bottom" ? at.y - 8 : at.y + s.font * 0.38;
         const color = p.type ? PIN_COLORS[p.type] : t.ink;
         return (
           <g key={p.id}>
-            {node ? (
-              <circle cx={at.x} cy={at.y} r={3.6} fill={live ? color : t.card} stroke={live ? color : t.subtext} strokeWidth={1.2} opacity={live ? 1 : 0.6} />
+            {node || compact ? (
+              <circle cx={at.x} cy={at.y} r={compact ? 2.8 : 3.6} fill={live ? color : t.card} stroke={live ? color : t.subtext} strokeWidth={1.1} opacity={live ? 1 : 0.6} />
             ) : (
               <>
                 <circle cx={at.x} cy={at.y} r={6.5} fill={t.card} stroke={t.cardStroke} strokeWidth={1.1} />
                 {p.number && <text x={at.x} y={at.y + 2.6} fontSize={p.number.length > 2 ? 5.5 : 7} textAnchor="middle" fill={t.text}>{p.number}</text>}
               </>
             )}
-            <text x={lx} y={ly} fontSize={9.5} textAnchor={anchor} fill={node && !live ? t.subtext : t.text}>
-              {node && p.number ? <tspan fill={t.subtext}>{p.side === "right" ? "" : p.number + " "}</tspan> : null}
+            <text x={lx} y={ly} fontSize={s.font} textAnchor={anchor} fill={node && !live ? t.subtext : t.text}>
+              {(node || compact) && p.number ? <tspan fill={t.subtext}>{p.side === "right" ? "" : p.number + " "}</tspan> : null}
               {p.label}
-              {node && p.number && p.side === "right" ? <tspan fill={t.subtext}>{" " + p.number}</tspan> : null}
+              {(node || compact) && p.number && p.side === "right" ? <tspan fill={t.subtext}>{" " + p.number}</tspan> : null}
             </text>
-            {interactive && <circle data-pin={key} cx={at.x} cy={at.y} r={8} fill="transparent" style={{ cursor: "crosshair" }}><title>{`${v.tag} ${p.number ?? ""} ${p.label} — drag to wire`}</title></circle>}
+            {hit(key, at, `${p.number ?? ""} ${p.label}`)}
           </g>
         );
       })}
-      {v.note && <text x={v.x + 10} y={v.y + b.height + 13} fontSize={9} fill={t.subtext}>{v.note}</text>}
+      {v.note && <text x={v.x + 10} y={v.y + s.h + 13} fontSize={9} fill={t.subtext}>{v.note}</text>}
     </g>
   );
 }
@@ -348,5 +417,4 @@ export function categoryColor(category: string) {
   for (const c of category) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return CATEGORY_COLORS[h % CATEGORY_COLORS.length];
 }
-const tagWidth = (tag: string) => Math.max(20, tag.length * 6 + 10);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, Math.max(1, Math.floor(n) - 1)) + "…" : s);

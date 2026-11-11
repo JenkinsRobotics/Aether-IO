@@ -49,6 +49,7 @@ import {
 } from "./model";
 import "./io.css";
 const workspaces = [
+  { id: "components", label: "Components" },
   { id: "schematic", label: "Schematic" },
   { id: "pcb", label: "PCB Layout" },
   { id: "wiring", label: "Wiring" },
@@ -116,7 +117,9 @@ export default function App() {
     name: project?.name ?? "Circuit",
     onChange: (diagram) => project && change({ ...project, diagram }),
     notice: setNotice,
+    openWorkspace: (id) => { setWorkspace(id); setWireMode(false); setRunning(false); },
   });
+  const componentsOn = workspace === "components";
   useEffect(() => {
     try {
       localStorage.setItem("aether-io.layout.studio-v1", preset);
@@ -211,7 +214,7 @@ export default function App() {
   };
   const command = (id: string) => {
     if (!project) return;
-    if (wiringOn && wiring.command(id)) return;
+    if ((wiringOn || componentsOn) && wiring.command(id)) return;
     if (id === "select") setWireMode(false);
     else if (id === "wire") {
       setWireMode(true);
@@ -390,7 +393,16 @@ export default function App() {
                     : isCanvas
                       ? "DESIGN"
                       : "PREPARE",
-                groups: wiringOn
+                groups: componentsOn
+                  ? [
+                      ...wiring.componentTools.map((g) => ({
+                        id: g.id,
+                        label: g.label,
+                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
+                      })),
+                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
+                    ]
+                  : wiringOn
                   ? [
                       ...wiring.tools.map((g) => ({
                         id: g.id,
@@ -477,7 +489,7 @@ export default function App() {
             title: "Objects",
             icon: <AetherIcon name="layers" />,
             collection: true,
-            content: wiringOn ? wiring.objects : objects,
+            content: componentsOn ? wiring.componentLibrary : wiringOn ? wiring.objects : objects,
           },
           {
             id: "agent",
@@ -491,20 +503,24 @@ export default function App() {
           setHistory(states.slice(0, index)); setProject(states[index]); setFuture(states.slice(index + 1)); setSelected(''); setRunning(false);
         }}/> }), { advisor: "agent" })}
         rightPanels={[
-          wiringOn
+          componentsOn
+            ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.componentLibrary }
+            : wiringOn
             ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.library }
             : { id: "library", title: "Components", icon: <AetherIcon name="plus"/>, content: library },
           {
             id: "properties",
             title: "Properties",
             icon: <AetherIcon name="settings" />,
-            content: wiringOn ? wiring.properties : properties,
+            content: componentsOn ? wiring.componentProperties : wiringOn ? wiring.properties : properties,
           },
         ]}
 
       >
         <div className="io-work-area">
-          {wiringOn ? (
+          {componentsOn ? (
+            wiring.componentEditor
+          ) : wiringOn ? (
             <>
               {wiring.canvas}
               <div className="io-bottom">{wiring.reports}</div>
@@ -619,7 +635,6 @@ export default function App() {
           )}
         </div>
       </WorkspaceShell>
-      {wiring.dialogs}
       {settingsWindow}
     </div>
   );

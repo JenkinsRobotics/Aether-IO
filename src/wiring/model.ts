@@ -40,6 +40,8 @@ export interface Device {
   title?: string;
   /** One-line footer on the card, e.g. "IP 192.168.1.1". */
   note?: string;
+  /** How this device is drawn; falls back to the sheet's default view. */
+  view?: DeviceView;
   x: number;
   y: number;
 }
@@ -67,7 +69,7 @@ export type SheetSize = "letter" | "tabloid";
 export interface Diagram {
   version: 1;
   /** theme: the background the document opens with (node grid, paper, …); viewers may switch. */
-  sheet: { size: SheetSize; title: TitleBlock; theme?: string };
+  sheet: { size: SheetSize; title: TitleBlock; theme?: string; deviceView?: DeviceView };
   boards: Record<string, BoardDef>;
   devices: Device[];
   wires: Wire[];
@@ -225,23 +227,51 @@ export function symbolBoard(id: string, name: string, category: string, symbol: 
   };
 }
 
-export function pinPoint(device: Device, board: BoardDef, pinId: string) {
+/**
+ * Device views, like widget sizes: the same board drawn as a card, a dense compact card,
+ * a schematic symbol with numbered pin stubs, or a board-style pinout with function chips.
+ * Wires attach wherever the view puts the pin (the outer end of a stub or chip).
+ */
+export type DeviceView = "block" | "compact" | "schematic" | "pinout";
+export const DEVICE_VIEWS: { id: DeviceView; label: string; hint: string }[] = [
+  { id: "block", label: "Block", hint: "Card with labelled pins" },
+  { id: "compact", label: "Compact", hint: "Small, dense card" },
+  { id: "schematic", label: "Schematic", hint: "Symbol with numbered pin stubs" },
+  { id: "pinout", label: "Pinout", hint: "Board drawing with function labels" },
+];
+export interface Shape { view: DeviceView; w: number; h: number; header: number; first: number; pitch: number; reach: number; font: number }
+export function deviceShape(board: BoardDef, view: DeviceView = "block"): Shape {
+  if (board.style !== "block" || view === "block")
+    return { view: board.style === "block" ? "block" : "block", w: board.width, h: board.height, header: HEADER, first: HEADER + 17, pitch: PIN_PITCH, reach: 0, font: 9.5 };
+  const slots = Math.max(1, ...board.pins.filter((p) => p.side === "left" || p.side === "right").map((p) => Math.round((p.offset - HEADER - 17) / PIN_PITCH) + 1));
+  const bottom = board.pins.some((p) => p.side === "bottom") ? 10 : 0;
+  if (view === "compact") return { view, w: Math.max(110, Math.round(board.width * 0.72)), h: 18 + 9 + slots * 13 + bottom, header: 18, first: 18 + 10, pitch: 13, reach: 0, font: 8 };
+  if (view === "schematic") return { view, w: board.width, h: 12 + slots * PIN_PITCH + bottom, header: 0, first: 16, pitch: PIN_PITCH, reach: 26, font: 9.5 };
+  return { view, w: Math.max(130, Math.round(board.width * 0.62)), h: 70 + slots * PIN_PITCH + 46 + bottom, header: 70, first: 70 + 12, pitch: PIN_PITCH, reach: 100, font: 9 };
+}
+export const viewOf = (d: Pick<Diagram, "sheet">, device: Device) => device.view ?? d.sheet.deviceView ?? "block";
+
+export function pinPoint(device: Device, board: BoardDef, pinId: string, view: DeviceView = "block") {
   const pin = board.pins.find((p) => p.id === pinId);
   if (!pin) return null;
+  const s = deviceShape(board, view);
   const { x, y } = device;
+  const along = pin.side === "left" || pin.side === "right"
+    ? s.first + Math.round((pin.offset - HEADER - 17) / PIN_PITCH) * s.pitch
+    : Math.round((pin.offset * s.w) / board.width);
   const point =
-    pin.side === "left" ? { x, y: y + pin.offset } :
-    pin.side === "right" ? { x: x + board.width, y: y + pin.offset } :
-    pin.side === "top" ? { x: x + pin.offset, y } :
-    { x: x + pin.offset, y: y + board.height };
-  return { ...point, side: pin.side, pin };
+    pin.side === "left" ? { x: x - s.reach, y: y + along } :
+    pin.side === "right" ? { x: x + s.w + s.reach, y: y + along } :
+    pin.side === "top" ? { x: x + along, y: y - s.reach } :
+    { x: x + along, y: y + s.h + s.reach };
+  return { ...point, side: pin.side, pin, edge: { x: pin.side === "left" ? x : pin.side === "right" ? x + s.w : point.x, y: pin.side === "top" ? y : pin.side === "bottom" ? y + s.h : point.y } };
 }
 
 export function endpointOf(d: Diagram, key: string) {
   const { device, pin } = splitKey(key);
   const dev = d.devices.find((v) => v.id === device);
   const board = dev && d.boards[dev.board];
-  return dev && board ? pinPoint(dev, board, pin) : null;
+  return dev && board ? pinPoint(dev, board, pin, viewOf(d, dev)) : null;
 }
 
 let counter = 0;
@@ -282,7 +312,8 @@ export function devicesInFrame(d: Diagram, f: Frame) {
   return d.devices.filter((v) => {
     const b = d.boards[v.board];
     if (!b) return false;
-    const cx = v.x + b.width / 2, cy = v.y + b.height / 2;
+    const s = deviceShape(b, viewOf(d, v));
+    const cx = v.x + s.w / 2, cy = v.y + s.h / 2;
     return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
   }).map((v) => v.id);
 }

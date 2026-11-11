@@ -2,6 +2,7 @@ import type { CircuitSymbolKind } from "@aether/ui";
 import type { WorkflowSettings } from "./workflow-settings";
 import type { Diagram } from "./wiring/model";
 export type Workspace =
+  | "components"
   | "schematic"
   | "pcb"
   | "wiring"
