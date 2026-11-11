@@ -7,11 +7,13 @@ import {
   Button,
   type CircuitSymbolKind,
 } from "@aether/ui";
-import {
-  AssistantPanel,
-  type AssistantMessage,
-} from "@aether/ui/concept-widgets";
-import type { Dispatch, SetStateAction } from "react";
+import { type AssistantMessage } from "@aether/ui/concept-widgets";
+import type { AgentInteraction } from "@aether/ui/AgentServices";
+import { WorkspaceAgent } from "@aether/ui";
+import { studioAgentService } from "@aether/session/agent";
+import { studioAgentAccessService } from "@aether/session/agent-access";
+import { useState, type Dispatch, type SetStateAction } from "react";
+import { ioAgentContext } from "./automation/live";
 import { catalog, pins, type Project } from "./model";
 export function IOObjects({
   project,
@@ -165,42 +167,20 @@ export function IOProperties({ project, selected, change, command }: {
   );
 }
 
-export function IOAgent({
-  project,
-  messages,
-  setMessages,
-}: {
-  project: Project;
-  messages: AssistantMessage[];
-  setMessages: Dispatch<SetStateAction<AssistantMessage[]>>;
+/** The shared Aether Agent with IO's tools; Studio supplies the provider connection. */
+export function IOAgent({ project, workspace, messages, setMessages, interaction }: {
+  project: Project; workspace: string;
+  messages: AssistantMessage[]; setMessages: Dispatch<SetStateAction<AssistantMessage[]>>;
+  interaction: AgentInteraction;
 }) {
+  const [notice, setNotice] = useState("");
   return (
-    <AssistantPanel
-      title="Aether Agent"
-      heading="AI Advisor"
-      onRate={(id, rating) => setMessages(current => current.map(message => message.id === id ? {...message, rating} : message))}
-      detail={project.name}
-      layout="agent"
-      status="Not connected"
-      showModes={false}
-      messages={messages}
-      suggestions={[
-        "Explain this circuit",
-        "Help plan a power supply",
-        "Review my connections",
-      ]}
-      notice="Draft conversation only. Connectors and circuit-aware AI tools are not enabled in this preview."
-      onSubmit={(text) =>
-        setMessages((m) => [
-          ...m,
-          { id: crypto.randomUUID(), role: "user", text },
-          {
-            id: crypto.randomUUID(),
-            role: "assistant",
-            text: "Your prompt is kept in this session. Live AI assistance for Aether IO is not connected yet.",
-          },
-        ])
-      }
-    />
+    <WorkspaceAgent service={studioAgentService} access={studioAgentAccessService} app="io" detail={project.name}
+      interaction={interaction} contextText={ioAgentContext(project, workspace)}
+      messages={messages} onMessages={(next) => { setMessages(next); if (!next.length) setNotice(""); }} notice={notice}
+      onLocalSubmit={(text) => {
+        setMessages((m) => [...m, { id: crypto.randomUUID(), role: "user", text }]);
+        setNotice("Connect an AI provider in Studio → Plugins → My connections to chat. The same IO tools also run from the command line and MCP (aether-io-cli).");
+      }} />
   );
 }

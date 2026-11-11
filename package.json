@@ -5,19 +5,21 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "build": "tsc --noEmit && vite build && npm run build:automation",
+    "test": "vitest run",
+    "build:automation": "node scripts/build-automation.mjs"
   },
   "dependencies": {
     "@aether/assets": "file:vendor/aether-assets-0.2.0-alpha.32.tgz",
+    "@aether/files": "file:vendor/aether-files-0.1.0-alpha.2.tgz",
+    "@aether/protocol": "file:vendor/aether-protocol-0.1.0-alpha.12.tgz",
     "@aether/session": "file:vendor/aether-session-0.2.0-alpha.192.home.6.tgz",
     "@aether/ui": "file:vendor/aether-ui-0.2.0-alpha.277.tgz",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "@aether/files": "file:vendor/aether-files-0.1.0-alpha.2.tgz",
-    "@aether/protocol": "file:vendor/aether-protocol-0.1.0-alpha.12.tgz"
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",

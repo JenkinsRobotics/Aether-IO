@@ -1,0 +1,1178 @@
+[
+ {
+  "id": "io.document.inspect",
+  "title": "Inspect document",
+  "description": "Read the open .aetherio document: section summary (counts per sheet), devices, wires, nets, boards (placeable library, filter with query), or pcb (parts, pads, unrouted). Page with offset/limit. Coordinates: sheet units of 1/96 in, PCB millimetres.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "section": {
+     "type": "string",
+     "enum": [
+      "summary",
+      "devices",
+      "wires",
+      "nets",
+      "boards",
+      "pcb"
+     ]
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "query": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 50
+    }
+   },
+   "required": [
+    "app",
+    "id"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.check.run",
+  "title": "Run checks",
+  "description": "Run the rule checks: wiring/system checks plus ERC (pin directions) for a sheet, or DRC for the PCB. Read-only.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "target": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system",
+      "pcb"
+     ]
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "target"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.export.text",
+  "title": "Export text",
+  "description": "Return a text export: KiCad netlist, SPICE netlist or wire-list CSV of a sheet. Read-only; at most 24 KiB.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "format": {
+     "type": "string",
+     "enum": [
+      "kicad-netlist",
+      "spice",
+      "wire-list-csv"
+     ]
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "format"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false,
+   "idempotentHint": true,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.device.add",
+  "title": "Add device",
+  "description": "Place a board from the library (use inspect section boards for ids) on a sheet. x/y in sheet units; omitted places it near the centre. Returns created device_id and tag. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "board": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "x": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "tag": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40
+    },
+    "title": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "value": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80
+    },
+    "note": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "board"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.device.update",
+  "title": "Update device",
+  "description": "Change a device's designator, title, value, note, position or view. device: id or designator. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "device": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "tag": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "note": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "x": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -100000,
+     "maximum": 100000
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "block",
+      "compact",
+      "schematic",
+      "pinout"
+     ]
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "device"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.device.remove",
+  "title": "Remove device",
+  "description": "Remove a device and its wires. device: id or designator. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "device": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "device"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.device.extend",
+  "title": "Extend flow",
+  "description": "Freeform-style quick connect: add a copy of a device beside it (side) and wire a free pin facing that way to the copy. Returns created device_id. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "device": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "left",
+      "right",
+      "top",
+      "bottom"
+     ]
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "device",
+    "side"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.wire.connect",
+  "title": "Connect pins",
+  "description": "Wire two pins. Devices by id or designator; pins by id, label or number. Optional tags (comma list: power, ground, ac, io, signal, network), ISA line type, flow arrow, colour, planned. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "from_device": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "from_pin": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "to_device": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "to_pin": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "tags": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "line": {
+     "type": "string",
+     "enum": [
+      "",
+      "process",
+      "signal",
+      "pneumatic",
+      "hydraulic",
+      "data",
+      "mechanical"
+     ]
+    },
+    "arrow": {
+     "type": "boolean"
+    },
+    "color": {
+     "type": "string",
+     "maxLength": 20
+    },
+    "planned": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "from_device",
+    "from_pin",
+    "to_device",
+    "to_pin"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.wire.update",
+  "title": "Update wire",
+  "description": "Change a wire's tags, line type, flow arrow, colour, gauge, planned or reference (off-page stub) flags. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "wire": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "tags": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "line": {
+     "type": "string",
+     "enum": [
+      "",
+      "process",
+      "signal",
+      "pneumatic",
+      "hydraulic",
+      "data",
+      "mechanical"
+     ]
+    },
+    "arrow": {
+     "type": "boolean"
+    },
+    "color": {
+     "type": "string",
+     "maxLength": 20
+    },
+    "gauge": {
+     "type": "string",
+     "maxLength": 40
+    },
+    "planned": {
+     "type": "boolean"
+    },
+    "reference": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "wire"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.wire.remove",
+  "title": "Remove wire",
+  "description": "Delete a wire by id. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "wire": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "wire"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.sheet.update",
+  "title": "Update sheet",
+  "description": "Change a sheet's background theme, size (letter, tabloid, infinite), default device view or title block. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "sheet": {
+     "type": "string",
+     "enum": [
+      "wiring",
+      "schematic",
+      "system"
+     ]
+    },
+    "theme": {
+     "type": "string",
+     "enum": [
+      "grid",
+      "grid-light",
+      "paper",
+      "blueprint"
+     ]
+    },
+    "size": {
+     "type": "string",
+     "enum": [
+      "letter",
+      "tabloid",
+      "infinite"
+     ]
+    },
+    "view": {
+     "type": "string",
+     "enum": [
+      "block",
+      "compact",
+      "schematic",
+      "pinout"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 200
+    },
+    "drawing": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "revision": {
+     "type": "string",
+     "maxLength": 20
+    },
+    "company": {
+     "type": "string",
+     "maxLength": 120
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.pcb.sync",
+  "title": "Update PCB from schematic",
+  "description": "Place footprints for new schematic parts below the board and drop parts that left the schematic. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.pcb.board",
+  "title": "Set board and rules",
+  "description": "Set the PCB outline (mm) and design rules. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "w_mm": {
+     "type": "number",
+     "minimum": 5,
+     "maximum": 500
+    },
+    "h_mm": {
+     "type": "number",
+     "minimum": 5,
+     "maximum": 500
+    },
+    "radius_mm": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 20
+    },
+    "track_mm": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 5
+    },
+    "clearance_mm": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 2
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.pcb.place",
+  "title": "Place footprint",
+  "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "part": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "x_mm": {
+     "type": "number",
+     "minimum": -500,
+     "maximum": 1000
+    },
+    "y_mm": {
+     "type": "number",
+     "minimum": -500,
+     "maximum": 1000
+    },
+    "rot": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 270
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "part",
+    "x_mm",
+    "y_mm"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.pcb.track",
+  "title": "Route track",
+  "description": "Route a track between two pads (\"R1.2\", \"U1.15\") with one 90\u00b0 bend, on the top or bottom layer. Undoable; check DRC after.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "from_pad": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "to_pad": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "layer": {
+     "type": "string",
+     "enum": [
+      "F.Cu",
+      "B.Cu"
+     ]
+    },
+    "width_mm": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 5
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "from_pad",
+    "to_pad"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.pcb.pour",
+  "title": "Add copper pour",
+  "description": "Pour a net on a layer over the whole board, or a rectangle (x_mm, y_mm, w_mm, h_mm). Thermal reliefs on through-hole pads. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "net": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "layer": {
+     "type": "string",
+     "enum": [
+      "F.Cu",
+      "B.Cu"
+     ]
+    },
+    "x_mm": {
+     "type": "number",
+     "minimum": -500,
+     "maximum": 1000
+    },
+    "y_mm": {
+     "type": "number",
+     "minimum": -500,
+     "maximum": 1000
+    },
+    "w_mm": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 1000
+    },
+    "h_mm": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 1000
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "net"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ },
+ {
+  "id": "io.pcb.text",
+  "title": "Add silkscreen text",
+  "description": "Print text on the top or bottom (mirrored) silkscreen at x_mm/y_mm. Undoable.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "app": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "enum": [
+      "io"
+     ]
+    },
+    "id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "text": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80
+    },
+    "x_mm": {
+     "type": "number",
+     "minimum": -500,
+     "maximum": 1000
+    },
+    "y_mm": {
+     "type": "number",
+     "minimum": -500,
+     "maximum": 1000
+    },
+    "size_mm": {
+     "type": "number",
+     "minimum": 0.8,
+     "maximum": 20
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "top",
+      "bottom"
+     ]
+    }
+   },
+   "required": [
+    "app",
+    "id",
+    "expected_revision",
+    "text",
+    "x_mm",
+    "y_mm"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  }
+ }
+]

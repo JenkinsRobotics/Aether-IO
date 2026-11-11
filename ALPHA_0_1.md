@@ -69,6 +69,15 @@ Selecting a node shows four arrows; clicking one adds a copy beside it, wired fr
 facing that way (Freeform-style). Examples: avatar data flow and a cooling-water P&ID.
 Routing still has no obstacle avoidance; a top/bottom pin is no longer entered from behind.
 
+**Agent, CLI and MCP (new).** One command API with 17 commands (inspect, checks, netlist
+export, devices, wires, sheets, PCB sync/board/place/track/pour/text) drives the in-app
+Aether Agent (Studio's provider connection; each command is one undo step; Ask/Plan get the
+read-only three), a local CLI and stdio MCP server bundled to
+`service/aether_io_service/runtime/cli.mjs` (one launch-selected file, sha256-guarded atomic
+writes), and a Studio saved-file worker manifest. See `docs/AGENT_GUIDE.md`. Live editor
+sharing to external agents is not available for IO yet (the session package lists CAD/Map),
+and the worker is not yet registered with the installed Studio server.
+
 **PCB workspace (new).** The `pcb` section of the `.aetherio` document. Opening it places
 the schematic's parts as footprints (generated from each board's KiCad footprint name —
 0402–1206 chips, SOD-123, pin headers/sockets, DIP, terminal blocks, 3/5 mm LEDs — or 0805

@@ -7,6 +7,7 @@ import { useHostedDocument } from '@aether/session/useHostedDocument';
 import { useDocumentConnection } from '@aether/session/useDocumentConnection';
 import { WorkflowPanels } from "./WorkflowPanels";
 import { IOObjects, IOComponents, IOProperties, IOAgent } from "./Panels";
+import { useIOAgent } from "./automation/live";
 import { type AssistantMessage } from "@aether/ui/concept-widgets";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -127,6 +128,11 @@ export default function App() {
   const pcbOn = workspace === "pcb";
   const schematicSheet = useMemo(() => project?.schematic ?? newSchematic(project ?? undefined), [project?.schematic, project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const pcbWs = usePcbWorkspace({ pcb: project?.pcb, schematic: schematicSheet, active: pcbOn, name: project?.name ?? "board", onChange: (pcb) => project && change({ ...project, pcb }), notice: setNotice });
+  const agentInteraction = useIOAgent({
+    contextKey: `${documentIdentity}:${project?.id ?? "none"}`, project: project ?? createProject("Untitled", true),
+    writable: !!project && persistence.file?.writable !== false, canUndo: history.length > 0, canRedo: future.length > 0,
+    commit: (next) => change(next), undo: () => undo(), redo: () => redo(),
+  });
   useEffect(() => {
     try {
       localStorage.setItem("aether-io.layout.studio-v1", preset);
@@ -350,7 +356,7 @@ export default function App() {
     />
   );
   const agent = (
-    <IOAgent project={project} messages={messages} setMessages={setMessages} />
+    <IOAgent project={project} workspace={workspace} messages={messages} setMessages={setMessages} interaction={agentInteraction} />
   );
   return (
     <div className="io-app aui-studio-app">
