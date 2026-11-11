@@ -96,6 +96,11 @@ shows a handle on every movable run. The pin stubs stay put and square elbows re
 including after the devices move. Reset route returns to the automatic route. Hop-overs keep
 clear of rounded corners, so crossings near a bend no longer draw a loop.
 
+**Bottom dock.** The reports table (wire list, parts, checks, design review; DRC and
+unrouted on the PCB) lives in the shell's bottom strip, as Aether Map's timeline does, not
+inside the canvas. The aux tray's Reports and Open files toggles switch that strip; status
+messages show in the application status bar.
+
 **Panels.** The right side holds properties and configuration in short tabs rather than one
 long scroll: Properties, IO list, Sheet and Title block on drawing sheets; Board and Part data
 in Components. The Boards library is a task window opened from the aux tray (click to place,

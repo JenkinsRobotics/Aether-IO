@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AetherIcon,
   StudioDocumentBar as DocumentBar,
-  WorkspaceFileBar, NewFileDialog, FloatingToolbar, IconButton, Popover,
+  WorkspaceFileBar, NewFileDialog, FloatingToolbar, IconButton, Popover, ApplicationStatusBar,
   MenuButton,
   StudioWorkspace as WorkspaceShell,
   standardAuxiliaryPanels,
@@ -293,11 +293,21 @@ export default function App() {
   // The board library is a task window opened from the aux tray, not a properties tab.
   const [libraryAnchor, setLibraryAnchor] = useState<HTMLElement | null>(null);
   const libraryOn = wiringOn || componentsOn;
+  // The shell's bottom dock shows one widget, as Aether Map's timeline does: the reports table
+  // (wire list, parts, checks, review) on drawing and PCB workspaces, or the open-files bar.
+  const [bottomWidget, setBottomWidgetState] = useState<"reports" | "files">(() => { try { return localStorage.getItem("aether-io.bottom-widget") === "files" ? "files" : "reports"; } catch { return "reports"; } });
+  const setBottomWidget = (w: "reports" | "files") => { setBottomWidgetState(w); try { localStorage.setItem("aether-io.bottom-widget", w); } catch { /* per-viewer convenience */ } };
+  const hasReports = wiringOn || pcbOn;
   const viewTools = [
     ...(libraryOn ? [{ id: "aux:library", label: "Boards library", icon: "cpu" as AetherIconName, active: !!libraryAnchor }] : []),
     ...(wiringOn ? wiring.viewTools : pcbOn ? pcbWs.viewTools : []),
+    ...(hasReports ? [
+      { id: "dock:reports", label: "Reports (wire list, parts, checks, review)", icon: "list" as AetherIconName, active: bottomWidget === "reports" },
+      { id: "dock:files", label: "Open files", icon: "folder" as AetherIconName, active: bottomWidget === "files" },
+    ] : []),
   ];
   const trayAction = (id: string) => {
+    if (id === "dock:reports" || id === "dock:files") { setBottomWidget(id === "dock:reports" ? "reports" : "files"); return; }
     if (id === "aux:library") { setLibraryAnchor((a) => (a ? null : document.querySelector<HTMLElement>('.io-view-tray button[aria-label="Boards library"]'))); return; }
     command(id);
   };
@@ -386,8 +396,9 @@ export default function App() {
       <WorkspaceShell
         toolbarSpan={placement === "docked" ? "window" : "center"} toolPosition={placement === "docked" ? "top" : "bottom"}
         pinnedPanels={["objects"]} defaultOpenLeft={["objects"]}
-        bottom={<WorkspaceFileBar fileActions={fileActions} tabs={[{id:project.id,label:project.name,status:hosted?(persistence.state.phase==='saved'?'Saved':persistence.state.phase==='saving'||persistence.state.phase==='pending'?'Saving…':persistence.ready?'Not saved':'Opening…'):(saved?'Saved locally':'Unsaved changes'),statusTitle:persistence.state.message,icon:<AetherIcon name="file-circuit"/>}]} activeID={project.id} onSelect={()=>{}} onAdd={()=>setCreatingDocument(true)} addLabel="Create new circuit" trailing={<span className="aui-workspace-file-status" role="status">{notice}</span>}
+        bottom={hasReports && bottomWidget === "reports" ? <div className="io-dock-reports">{wiringOn ? wiring.reports : pcbWs.reports}</div> : <WorkspaceFileBar fileActions={fileActions} tabs={[{id:project.id,label:project.name,status:hosted?(persistence.state.phase==='saved'?'Saved':persistence.state.phase==='saving'||persistence.state.phase==='pending'?'Saving…':persistence.ready?'Not saved':'Opening…'):(saved?'Saved locally':'Unsaved changes'),statusTitle:persistence.state.message,icon:<AetherIcon name="file-circuit"/>}]} activeID={project.id} onSelect={()=>{}} onAdd={()=>setCreatingDocument(true)} addLabel="Create new circuit"
           manager={{connection:documentConnection,activeID:selected,documentGroups:[{id:"components",label:"Components",items:project.parts.map(part=>({id:part.id,name:`${part.id} · ${part.name}`,kind:"component",detail:part.kind,icon:<CircuitSymbol kind={part.kind}/>}))}],onOpenItem:item=>setSelected(item.id)}}/>}
+        statusBar={<ApplicationStatusBar appName="Aether IO" companyName="Jenkins Robotics" connection={hosted ? "connected" : "local"} message={notice} />}
         contentPresentation={isCanvas ? "canvas" : "framed"}
         preset={preset}
         sidebarVariant={sidebar}
@@ -457,12 +468,10 @@ export default function App() {
           ) : wiringOn ? (
             <>
               {wiring.canvas}
-              <div className="io-bottom">{wiring.reports}</div>
             </>
           ) : pcbOn ? (
             <>
               {pcbWs.canvas}
-              <div className="io-bottom">{pcbWs.reports}</div>
             </>
           ) : (
             <WorkflowPanels

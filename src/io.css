@@ -705,3 +705,8 @@ textarea {
 .io-library-window > header { display: grid; gap: 2px; padding: 10px 12px 6px; border-bottom: 1px solid var(--aether-color-border); }
 .io-library-window > header span { font-size: 11px; color: var(--aether-color-text-faint); }
 .io-library-window .io-board-library { overflow: auto; min-height: 0; }
+
+/* Reports docked in the shell's bottom strip (like Aether Map's timeline), not inside the canvas. */
+.io-dock-reports { height: 232px; display: flex; flex-direction: column; min-height: 0; background: var(--aether-color-bg-panel); border-top: 1px solid var(--aether-color-border); }
+.io-dock-reports .io-wiring-reports { flex: 1; min-height: 0; }
+.io-dock-reports .io-bottom-scroll { flex: 1; height: auto; min-height: 0; }
