@@ -46,7 +46,9 @@ table and saved to My boards (this browser). Backgrounds: node grid, node grid l
 blueprint. Output: print/PDF and SVG (vector, paper), CSV wire list, parts list. Checks cover
 duplicate designators, voltage/type mismatches on a net, supply-to-ground shorts and broken
 wires; they are not circuit simulation. Routing uses one movable bend per wire with automatic
-lanes; it does not avoid device bodies, so dense sheets may need a bend dragged by hand.
+lanes; a wire whose simple route would pass behind a device is re-routed around device bodies
+(grid search with a bend penalty). Wires do not yet push each other aside, and a dragged bend
+switches that wire back to the simple route.
 My boards are saved as "My boards.aetherio" in My files (Studio Drive when hosted, the chosen local folder otherwise; this browser only as a fallback). Boards carry part data (manufacturer, MPN, KiCad footprint, datasheet) and import from or export to KiCad symbol libraries (.kicad_sym). Three built-in examples
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
@@ -67,7 +69,7 @@ take ISA-5.1 types (process, electrical signal, pneumatic //, hydraulic L, data 
 mechanical) and a flow arrow; the tray can show arrows on every line and animate flow.
 Selecting a node shows four arrows; clicking one adds a copy beside it, wired from a free pin
 facing that way (Freeform-style). Examples: avatar data flow and a cooling-water P&ID.
-Routing still has no obstacle avoidance; a top/bottom pin is no longer entered from behind.
+A top/bottom pin is no longer entered from behind.
 
 **Design review (new).** A Design review tab (Wiring, Schematic, System and PCB reports, and
 `io.review.run` for agents) gathers one release-readiness list: sheet checks and ERC,

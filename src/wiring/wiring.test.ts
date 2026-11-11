@@ -254,3 +254,31 @@ test("line marks sample along the route and the system examples build cleanly", 
     expect(d.wires.some((w) => w.arrow)).toBe(true);
   }
 });
+
+test("a wire whose straight run would pass behind a device routes around it", async () => {
+  const { throughBody } = await import("./route");
+  const { deviceBox } = await import("./model");
+  const node = block("n", "Node", "T", ["In"], ["Out"], { width: 120 });
+  let d = addDevice(emptyDiagram(), node, 0, 100);
+  d = addDevice(d, node, 600, 100);
+  d = addDevice(d, node, 300, 80); // sits right on the straight line between them
+  const [a, b, blocker] = d.devices;
+  d = connect(d, `${a.id}:Out`, `${b.id}:In`);
+  const pts = routeAll(d)[0].points;
+  const box = deviceBox(d, blocker)!;
+  expect(throughBody(pts, [box])).toBe(false);
+  expect(pts.every((p, i) => !i || p.x === pts[i - 1].x || p.y === pts[i - 1].y)).toBe(true); // still orthogonal
+  const start = endpointOf(d, `${a.id}:Out`)!, end = endpointOf(d, `${b.id}:In`)!;
+  expect([pts[0], pts.at(-1)]).toEqual([{ x: start.x, y: start.y }, { x: end.x, y: end.y }]);
+  // Nothing in the way: the straight run is kept.
+  const open = { ...d, devices: d.devices.filter((v) => v.id !== blocker.id) };
+  expect(routeAll(open)[0].points).toHaveLength(2);
+});
+
+test("routing the densest example stays fast", async () => {
+  const { EXAMPLES } = await import("./examples");
+  const d = EXAMPLES.find((e) => e.id === "training-panel")!.make();
+  const t0 = performance.now();
+  for (let i = 0; i < 5; i++) routeAll(d);
+  expect((performance.now() - t0) / 5).toBeLessThan(60);
+});

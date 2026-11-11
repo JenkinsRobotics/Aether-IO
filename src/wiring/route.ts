@@ -1,5 +1,5 @@
 // Orthogonal wire routing and crossing hop-overs. Pure geometry, no DOM.
-import { STUB, type Diagram, type Side, endpointOf, nets } from "./model";
+import { STUB, type Diagram, type Side, deviceBox, endpointOf, nets } from "./model";
 
 export type P = { x: number; y: number };
 const DIR: Record<Side, P> = { left: { x: -1, y: 0 }, right: { x: 1, y: 0 }, top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 } };
@@ -59,8 +59,8 @@ export interface Routed { id: string; points: P[] }
 /**
  * Route every wire. Wires without a hand-placed bend get their own lane: if the default
  * channel would run on top of another net's run, it shifts sideways in 10-unit steps.
- * ponytail: lanes only; wires can still pass behind a device body (move the bend handle). A
- * full obstacle-avoiding router is the upgrade path if dense sheets need it.
+ * A wire whose simple route would pass behind a device body is re-routed around the bodies
+ * (routeAround); wires with a hand-placed bend keep it.
  */
 export function routeAll(d: Diagram, preview?: (key: string) => (P & { side: Side }) | null): Routed[] {
   const at = (k: string) => preview?.(k) ?? endpointOf(d, k);
@@ -75,6 +75,7 @@ export function routeAll(d: Diagram, preview?: (key: string) => (P & { side: Sid
     }
     return false;
   };
+  const boxes: Box[] = d.devices.flatMap((v) => { const b = deviceBox(d, v); return b ? [{ x: b.x - 6, y: b.y - 6, w: b.w + 12, h: b.h + 12 }] : []; });
   const out: Routed[] = [];
   for (const w of d.wires) {
     if (w.reference) continue;
@@ -91,6 +92,7 @@ export function routeAll(d: Diagram, preview?: (key: string) => (P & { side: Sid
         if (!clash(tryPts, n)) { points = tryPts; break; }
       }
     }
+    if (w.mid === undefined && throughBody(points, boxes)) points = routeAround(a, b, boxes) ?? points;
     for (let i = 0; i < points.length - 1; i++) {
       const s0 = points[i], s1 = points[i + 1], vertical = s0.x === s1.x;
       used.push({ net: n, vertical, at: vertical ? s0.x : s0.y, lo: Math.min(vertical ? s0.y : s0.x, vertical ? s1.y : s1.x), hi: Math.max(vertical ? s0.y : s0.x, vertical ? s1.y : s1.x) });
@@ -168,4 +170,79 @@ export function labelPoint(points: P[]): P & { vertical: boolean } {
     if (len > best) { best = len; at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, vertical: a.x === b.x }; }
   }
   return at;
+}
+
+// ── Obstacle avoidance ──────────────────────────────────────────────────────
+
+export interface Box { x: number; y: number; w: number; h: number }
+/** Does any run between the stubs cross a device body? (The stubs themselves touch their own device.) */
+export function throughBody(points: P[], boxes: Box[]) {
+  for (let i = 1; i < points.length - 2; i++) {
+    const a = points[i], b = points[i + 1];
+    const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+    if (boxes.some((r) => x2 > r.x && x1 < r.x + r.w && y2 > r.y && y1 < r.y + r.h)) return true;
+  }
+  return false;
+}
+
+const STEP = 10, TURN = 8, MAX_CELLS = 60000;
+const DIRS: P[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
+const dirIndex = (d: P) => DIRS.findIndex((x) => x.x === d.x && x.y === d.y);
+
+/**
+ * A* on a 10-unit grid between the two stub ends, around inflated device bodies, with a
+ * penalty per bend so routes stay clean and orthogonal. Null when no route fits the search box.
+ * ponytail: per-wire search, no rip-up between wires; lanes still keep parallel runs apart.
+ */
+export function routeAround(a: P & { side: Side }, b: P & { side: Side }, boxes: Box[]): P[] | null {
+  const da = DIR[a.side], db = DIR[b.side];
+  const a1 = { x: a.x + da.x * STUB, y: a.y + da.y * STUB }, b1 = { x: b.x + db.x * STUB, y: b.y + db.y * STUB };
+  const pad = 160;
+  const x0 = Math.min(a1.x, b1.x) - pad, y0 = Math.min(a1.y, b1.y) - pad;
+  // The grid is anchored on a1 so the route leaves the pin exactly.
+  const ox = a1.x - Math.ceil((a1.x - x0) / STEP) * STEP, oy = a1.y - Math.ceil((a1.y - y0) / STEP) * STEP;
+  const W = Math.ceil((Math.max(a1.x, b1.x) + pad - ox) / STEP) + 1, H = Math.ceil((Math.max(a1.y, b1.y) + pad - oy) / STEP) + 1;
+  if (W * H > MAX_CELLS) return null;
+  const blocked = new Uint8Array(W * H);
+  for (const r of boxes) {
+    const i1 = Math.max(0, Math.floor((r.x - ox) / STEP)), i2 = Math.min(W - 1, Math.ceil((r.x + r.w - ox) / STEP));
+    const j1 = Math.max(0, Math.floor((r.y - oy) / STEP)), j2 = Math.min(H - 1, Math.ceil((r.y + r.h - oy) / STEP));
+    for (let j = j1; j <= j2; j++) for (let i = i1; i <= i2; i++) {
+      const cx = ox + i * STEP, cy = oy + j * STEP;
+      if (cx > r.x && cx < r.x + r.w && cy > r.y && cy < r.y + r.h) blocked[j * W + i] = 1;
+    }
+  }
+  const si = Math.round((a1.x - ox) / STEP), sj = Math.round((a1.y - oy) / STEP);
+  const gi = Math.round((b1.x - ox) / STEP), gj = Math.round((b1.y - oy) / STEP);
+  if (gi < 0 || gj < 0 || gi >= W || gj >= H) return null;
+  blocked[sj * W + si] = 0; blocked[gj * W + gi] = 0;
+  const arrive = dirIndex({ x: -db.x, y: -db.y });
+  const cost = new Float64Array(W * H * 4).fill(Infinity), from = new Int32Array(W * H * 4).fill(-1);
+  const heap: [number, number][] = [];
+  const push = (f: number, st: number) => { heap.push([f, st]); let k = heap.length - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  const h = (i: number, j: number) => Math.abs(i - gi) + Math.abs(j - gj);
+  const start = (sj * W + si) * 4 + dirIndex(da);
+  cost[start] = 0; push(h(si, sj), start);
+  let goal = -1;
+  while (heap.length) {
+    const [, st] = pop();
+    const cell = st >> 2, dir = st & 3, i = cell % W, j = (cell / W) | 0, c = cost[st];
+    if (i === gi && j === gj) { goal = st; if (dir === arrive) break; }
+    for (let nd = 0; nd < 4; nd++) {
+      if (nd === (dir + 2) % 4) continue; // no U-turns
+      const ni = i + DIRS[nd].x, nj = j + DIRS[nd].y;
+      if (ni < 0 || nj < 0 || ni >= W || nj >= H || blocked[nj * W + ni]) continue;
+      const next = (nj * W + ni) * 4 + nd;
+      const nc = c + 1 + (nd === dir ? 0 : TURN) + (ni === gi && nj === gj && nd !== arrive ? TURN : 0);
+      if (nc < cost[next]) { cost[next] = nc; from[next] = st; push(nc + h(ni, nj), next); }
+    }
+  }
+  if (goal < 0) return null;
+  const cells: P[] = [];
+  for (let st = goal; st >= 0; st = from[st]) { const cell = st >> 2; cells.push({ x: ox + (cell % W) * STEP, y: oy + ((cell / W) | 0) * STEP }); }
+  cells.reverse();
+  const end = cells[cells.length - 1];
+  const tail = end.x === b1.x && end.y === b1.y ? [] : [{ x: b1.x, y: end.y }];
+  return simplify([a, a1, ...cells.slice(1), ...tail, b1, b].map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })));
 }
