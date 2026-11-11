@@ -321,3 +321,19 @@ test("dragging any run reshapes the wire, keeps it square and follows the device
   expect(h.size).toBe(0);
   expect(hopsOf([{ id: "h", points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] }, { id: "v", points: [{ x: 50, y: 0 }, { x: 50, y: 100 }] }], 10).get("h")!.get(0)).toEqual([50]);
 });
+
+test("freeform annotations widen an infinite sheet and are drawn in exports", async () => {
+  const { sheetBounds } = await import("./model");
+  const { diagramSVG } = await import("./export");
+  const d = { ...emptyDiagram("infinite"), annotations: [
+    { id: "s", kind: "sticky", x: 900, y: 600, width: 160, height: 120, text: "Check pump seal" },
+    { id: "r", kind: "rounded-rectangle", x: -300, y: 0, width: 100, height: 60 },
+    { id: "c", kind: "connector", x: 0, y: 0, width: 0, height: 0, from: "s", to: "r" },
+  ] };
+  const b = sheetBounds(d);
+  expect(b.x).toBeLessThanOrEqual(-300);
+  expect(b.x + b.w).toBeGreaterThanOrEqual(1060);
+  const svg = diagramSVG(d);
+  expect(svg).toContain("Check pump seal");
+  expect(svg).toMatch(/<line[^>]+x1="980"/); // connector between the two centres
+});

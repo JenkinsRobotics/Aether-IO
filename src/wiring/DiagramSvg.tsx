@@ -196,6 +196,8 @@ export function DiagramSvg({ diagram: d, theme: t, view = {}, width, height, chi
         </text>
       ))}
 
+      {/* Freeform annotations: the live canvas draws its own; prints and thumbnails draw them here. */}
+      {!view.interactive && d.annotations?.length ? <Annotations items={d.annotations} t={t} /> : null}
       {view.draft && <path d={`M${view.draft.from.x} ${view.draft.from.y}L${view.draft.to.x} ${view.draft.from.y}L${view.draft.to.x} ${view.draft.to.y}`}
         fill="none" stroke={t.accent} strokeWidth={1.6} strokeDasharray="4 4" />}
       {children}
@@ -550,4 +552,41 @@ function FlowArrow({ points, color, size }: { points: { x: number; y: number }[]
   const a = points[at - 1], b = points[at], dx = (b.x - a.x) / best, dy = (b.y - a.y) / best;
   const cx = (a.x + b.x) / 2 + dx * size / 2, cy = (a.y + b.y) / 2 + dy * size / 2;
   return <path d={`M${cx} ${cy}L${cx - dx * size * 1.6 - dy * size} ${cy - dy * size * 1.6 + dx * size}L${cx - dx * size * 1.6 + dy * size} ${cy - dy * size * 1.6 - dx * size}Z`} fill={color} />;
+}
+
+/** Annotations as plain vectors (sticky notes, shapes, text, pen, tables, connectors) for exports. */
+function Annotations({ items, t }: { items: NonNullable<Diagram["annotations"]>; t: Theme }) {
+  const byId = new Map(items.map((a) => [a.id, a]));
+  const centre = (a: { x: number; y: number; width: number; height: number }) => ({ x: a.x + a.width / 2, y: a.y + a.height / 2 });
+  const lines = (text = "", x: number, y: number, size: number, fill: string) => text.split("\n").map((line, i) => <text key={i} x={x} y={y + size * (i + 1) * 1.25} fontSize={size} fill={fill}>{line}</text>);
+  return (
+    <g>
+      {items.map((a) => {
+        switch (a.kind) {
+          case "connector": {
+            const p = byId.get(a.from ?? ""), q = byId.get(a.to ?? "");
+            if (!p || !q) return null;
+            const c1 = centre(p), c2 = centre(q);
+            return <line key={a.id} x1={c1.x} y1={c1.y} x2={c2.x} y2={c2.y} stroke={t.accent} strokeWidth={1.5} />;
+          }
+          case "rectangle": case "rounded-rectangle":
+            return <g key={a.id}><rect x={a.x} y={a.y} width={a.width} height={a.height} rx={a.kind === "rounded-rectangle" ? 14 : 0} fill={a.fill ?? t.accent} opacity={0.75} />{lines(a.text, a.x + 8, a.y + 4, 13, t.text)}</g>;
+          case "ellipse":
+            return <g key={a.id}><ellipse cx={a.x + a.width / 2} cy={a.y + a.height / 2} rx={a.width / 2} ry={a.height / 2} fill={a.fill ?? t.accent} opacity={0.75} />{lines(a.text, a.x + 8, a.y + 4, 13, t.text)}</g>;
+          case "sticky":
+            return <g key={a.id}><rect x={a.x} y={a.y} width={a.width} height={a.height} rx={4} fill={a.fill ?? "#f5d36b"} />{lines(a.text, a.x + 8, a.y + 4, 14, "#1d1f24")}</g>;
+          case "text":
+            return <g key={a.id}>{lines(a.text, a.x + 8, a.y + 2, 14, t.text)}</g>;
+          case "pen":
+            return <polyline key={a.id} points={(a.points ?? []).map((p) => `${a.x + p.x},${a.y + p.y}`).join(" ")} fill="none" stroke={t.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />;
+          case "table": {
+            const rows = a.cells ?? [], cols = Math.max(1, ...rows.map((r) => r.length)), rh = a.height / Math.max(1, rows.length), cw = a.width / cols;
+            return <g key={a.id}><rect x={a.x} y={a.y} width={a.width} height={a.height} fill={t.card} stroke={t.cardStroke} />
+              {rows.map((r, i) => r.map((cell, j) => <text key={`${i}-${j}`} x={a.x + j * cw + 6} y={a.y + i * rh + rh / 2 + 4} fontSize={11} fill={t.text}>{cell}</text>))}</g>;
+          }
+          default: return <rect key={a.id} x={a.x} y={a.y} width={a.width} height={a.height} fill="none" stroke={t.cardStroke} strokeDasharray="4 3" />;
+        }
+      })}
+    </g>
+  );
 }

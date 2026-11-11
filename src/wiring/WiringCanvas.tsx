@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AetherIcon } from "@aether/ui";
+import { AetherIcon, FreeformCanvas, type FreeformItem } from "@aether/ui";
 import { DiagramSvg, type Theme } from "./DiagramSvg";
 import {
   TAGS, connect, deviceBox, devicesInFrame, endpointOf, nets, quickConnect, sheetBounds, snap, splitKey, type Diagram, type Side,
@@ -31,11 +31,17 @@ export interface CanvasProps {
   onTagFilter: (tags: Set<string>) => void;
   findings: number;
   fitSignal: number;
+  /** Infinite sheets: the FreeformCanvas annotation tool ("select" hands the canvas to IO). */
+  tool?: string;
+  onToolChange?: (tool: string) => void;
 }
 
 export function WiringCanvas(props: CanvasProps) {
   const { diagram: d, theme: t, selected, onSelect, onChange } = props;
   const host = useRef<HTMLDivElement>(null);
+  /** The visible canvas area: the measuring frame for fit and pointer maths in both modes. */
+  const outer = useRef<HTMLDivElement>(null);
+  const [annotationSelection, setAnnotationSelection] = useState<string[]>([]);
   const [view, setView] = useState({ x: 40, y: 40, zoom: 0.7 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hover, setHover] = useState<{ kind: "device" | "wire" | "pin"; id: string } | null>(null);
@@ -43,7 +49,7 @@ export function WiringCanvas(props: CanvasProps) {
   const infinite = d.sheet.size === "infinite";
 
   const fit = () => {
-    const el = host.current;
+    const el = outer.current;
     if (!el) return;
     // Fit inside the area the floating panels leave free.
     const css = getComputedStyle(el);
@@ -57,13 +63,13 @@ export function WiringCanvas(props: CanvasProps) {
   useEffect(() => { fit(); const id = requestAnimationFrame(() => requestAnimationFrame(fit)); return () => cancelAnimationFrame(id); }, [props.fitSignal, d.sheet.size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const world = (clientX: number, clientY: number): P => {
-    const r = host.current!.getBoundingClientRect();
+    const r = outer.current!.getBoundingClientRect();
     return { x: (clientX - r.left - view.x) / view.zoom, y: (clientY - r.top - view.y) / view.zoom };
   };
 
   useEffect(() => {
     const el = host.current;
-    if (!el) return;
+    if (!el || infinite) return; // FreeformCanvas owns wheel pan and zoom on infinite sheets
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
@@ -78,7 +84,7 @@ export function WiringCanvas(props: CanvasProps) {
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
-  }, []);
+  }, [infinite]);
 
   // The diagram as it would be if the current drag ended now.
   const preview = useMemo<Diagram>(() => {
@@ -138,7 +144,7 @@ export function WiringCanvas(props: CanvasProps) {
 
   const down = (e: ReactPointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
-    host.current!.focus();
+    host.current!.focus({ preventScroll: true }); // the layer sits in a scaled world; never scroll it into view
     const hit = e.button === 1 ? null : target(e);
     const p = world(e.clientX, e.clientY);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -286,63 +292,87 @@ export function WiringCanvas(props: CanvasProps) {
 
   const draftFrom = drag?.kind === "wire" ? drag.start : null;
   const counts = `${d.devices.length} devices · ${d.wires.length} wires`;
+  const drawing = (
+    <DiagramSvg diagram={preview} theme={t}
+      view={{ selected, focus, tagFilter: props.tagFilter, showNumbers: props.showNumbers, animate: props.animate, grid: props.showGrid, arrows: props.arrows, interactive: true, draft: draftFrom && drag?.kind === "wire" ? { from: draftFrom, to: drag.to } : null }}>
+      {quick.map(([side, x, y]) => (
+        <g key={side} data-handle={`quick:${selDevice!.id}:${side}`} transform={`translate(${x} ${y}) rotate(${rot[side]})`} style={{ cursor: "pointer" }}>
+          <circle r={9} fill={t.card} stroke={t.accent} strokeWidth={1.2} opacity={0.95} />
+          <path d="M-4 0H4M1 -3L4 0L1 3" fill="none" stroke={t.accent} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+          <title>{`Add a connected ${side === "top" ? "node above" : side === "bottom" ? "node below" : `node to the ${side}`}`}</title>
+        </g>
+      ))}
+      {handles.map((h) => (
+        <rect key={h.i} data-handle={`seg:${selWire!.id}:${h.i}`} x={h.x - (h.horizontal ? 7 : 3.5)} y={h.y - (h.horizontal ? 3.5 : 7)} width={h.horizontal ? 14 : 7} height={h.horizontal ? 7 : 14} rx={2}
+          fill={t.accent} stroke={t.bg} strokeWidth={1.2} style={{ cursor: h.horizontal ? "ns-resize" : "ew-resize" }}><title>Drag to move this run of the wire</title></rect>
+      ))}
+    </DiagramSvg>
+  );
+  const pointer = {
+    onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerLeave: () => !drag && setHover(null), onKeyDown: keyDown,
+    "data-dragging": drag?.kind ?? undefined,
+  };
+  const dropping = {
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("application/x-aether-board")) e.preventDefault(); },
+    onDrop: (e: React.DragEvent) => { const id = e.dataTransfer.getData("application/x-aether-board"); if (id) { e.preventDefault(); props.onDropBoard(id, world(e.clientX, e.clientY)); } },
+  };
+  const legend = (
+    <span className="io-wiring-legend" role="group" aria-label="Wire tags: select to show only those wires">
+      {TAGS.map((tag) => {
+        const on = props.tagFilter.has(tag.id);
+        const n = d.wires.filter((w) => w.tags.includes(tag.id)).length;
+        return (
+          <button key={tag.id} type="button" aria-pressed={on} disabled={!n && !on} onClick={() => props.onTagFilter(toggle(props.tagFilter, tag.id))} title={`Show only ${tag.label.toLowerCase()} wires`}>
+            <i style={{ background: tag.color }} />{tag.label}<small>{n}</small>
+          </button>
+        );
+      })}
+      <span className="io-wiring-legend-note">┄ dotted: planned</span>
+    </span>
+  );
+  const top = (
+    <div className="io-wiring-hud io-wiring-hud-top">
+      <span className="io-wiring-badge">{d.sheet.title.title || "Wire diagram"}{d.sheet.title.drawing ? ` · ${d.sheet.title.drawing}` : ""}</span>
+      {infinite && legend}
+      <span className="io-wiring-badge" data-tone={props.findings ? "warn" : "ok"}>{props.findings ? `${props.findings} to review` : "No issues found"}</span>
+    </div>
+  );
+
+  // Infinite sheets: the shared Aether UI FreeformCanvas owns the camera, grid, zoom controls and
+  // annotations; IO's drawing and interactions are its host layer, in the same world coordinates.
+  if (infinite) return (
+    <div ref={outer} className="io-wiring io-wiring-freeform" style={{ ["--io-sheet-bg" as string]: t.bg, ["--io-sheet-dot" as string]: t.gridColor }} {...dropping}
+      // The canvas never scrolls (the camera moves instead); undo any scroll a focus or drop causes.
+      onScrollCapture={(e) => { const el = e.target as HTMLElement; if (el.scrollTop || el.scrollLeft) { el.scrollTop = 0; el.scrollLeft = 0; } }}>
+      <FreeformCanvas aria-label="System diagram canvas. Drag from a pin to another pin to connect; drag devices to move them. Annotation tools are in the ribbon."
+        items={(d.annotations ?? []) as FreeformItem[]} onChange={(items) => onChange({ ...d, annotations: items as Diagram["annotations"] })}
+        camera={view} onCameraChange={setView}
+        selection={annotationSelection} onSelectionChange={(ids) => { setAnnotationSelection(ids); if (ids.length) onSelect(new Set()); }}
+        tools={[]} tool={props.tool ?? "select"} onToolChange={props.onToolChange}
+        contentBounds={{ x: sheet.x, y: sheet.y, width: sheet.w, height: sheet.h }}
+        layer={
+          <div ref={host} className="io-wiring-layer" tabIndex={0} {...pointer}>
+            <div className="io-wiring-catch" aria-hidden />
+            {drawing}
+          </div>
+        } />
+      {top}
+    </div>
+  );
   return (
-    <div className="io-wiring" style={{
-      background: t.bg,
-      // The infinite canvas paints its grid on the host, so it never runs out as you pan.
-      ...(infinite && props.showGrid && t.grid !== "none" ? {
-        backgroundImage: t.grid === "dots" ? `radial-gradient(circle, ${t.gridColor} ${Math.max(0.6, view.zoom)}px, transparent ${Math.max(0.6, view.zoom) + 0.4}px)`
-          : `linear-gradient(${t.gridColor} 1px, transparent 1px), linear-gradient(90deg, ${t.gridColor} 1px, transparent 1px)`,
-        backgroundSize: `${20 * view.zoom}px ${20 * view.zoom}px`,
-        backgroundPosition: `${view.x}px ${view.y}px`,
-      } : {}),
-    }}>
-      <div
-        ref={host} className="io-wiring-host" tabIndex={0} aria-label="Wiring diagram canvas. Drag from a pin to another pin to wire them. Drag devices to move them; wires follow."
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => !drag && setHover(null)} onKeyDown={keyDown}
-        onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-aether-board")) e.preventDefault(); }}
-        onDrop={(e) => { const id = e.dataTransfer.getData("application/x-aether-board"); if (id) { e.preventDefault(); props.onDropBoard(id, world(e.clientX, e.clientY)); } }}
-        data-dragging={drag?.kind ?? undefined}
-      >
-        <div className="io-wiring-sheet" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
-          <DiagramSvg diagram={preview} theme={t}
-            view={{ selected, focus, tagFilter: props.tagFilter, showNumbers: props.showNumbers, animate: props.animate, grid: props.showGrid, arrows: props.arrows, interactive: true, draft: draftFrom && drag?.kind === "wire" ? { from: draftFrom, to: drag.to } : null }}>
-            {quick.map(([side, x, y]) => (
-              <g key={side} data-handle={`quick:${selDevice!.id}:${side}`} transform={`translate(${x} ${y}) rotate(${rot[side]})`} style={{ cursor: "pointer" }}>
-                <circle r={9} fill={t.card} stroke={t.accent} strokeWidth={1.2} opacity={0.95} />
-                <path d="M-4 0H4M1 -3L4 0L1 3" fill="none" stroke={t.accent} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-                <title>{`Add a connected ${side === "top" ? "node above" : side === "bottom" ? "node below" : `node to the ${side}`}`}</title>
-              </g>
-            ))}
-            {handles.map((h) => (
-              <rect key={h.i} data-handle={`seg:${selWire!.id}:${h.i}`} x={h.x - (h.horizontal ? 7 : 3.5)} y={h.y - (h.horizontal ? 3.5 : 7)} width={h.horizontal ? 14 : 7} height={h.horizontal ? 7 : 14} rx={2}
-                fill={t.accent} stroke={t.bg} strokeWidth={1.2} style={{ cursor: h.horizontal ? "ns-resize" : "ew-resize" }}><title>Drag to move this run of the wire</title></rect>
-            ))}
-          </DiagramSvg>
-        </div>
+    <div ref={outer} className="io-wiring" style={{ background: t.bg }}>
+      <div ref={host} className="io-wiring-host" tabIndex={0} aria-label="Wiring diagram canvas. Drag from a pin to another pin to wire them. Drag devices to move them; wires follow."
+        {...pointer} {...dropping}>
+        <div className="io-wiring-sheet" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>{drawing}</div>
       </div>
-      <div className="io-wiring-hud io-wiring-hud-top">
-        <span className="io-wiring-badge">{d.sheet.title.title || "Wire diagram"}{d.sheet.title.drawing ? ` · ${d.sheet.title.drawing}` : ""}</span>
-        <span className="io-wiring-badge" data-tone={props.findings ? "warn" : "ok"}>{props.findings ? `${props.findings} to review` : "No issues found"}</span>
-      </div>
+      {top}
       <div className="io-wiring-hud io-wiring-hud-bottom">
         <span className="io-wiring-zoom">
-          <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, 1 / 1.2, host.current!))}><AetherIcon name="minus" /></button>
+          <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, 1 / 1.2, outer.current!))}><AetherIcon name="minus" /></button>
           <button type="button" aria-label="Fit sheet" onClick={fit}>{Math.round(view.zoom * 100)}%</button>
-          <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, 1.2, host.current!))}><AetherIcon name="plus" /></button>
+          <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, 1.2, outer.current!))}><AetherIcon name="plus" /></button>
         </span>
-        <span className="io-wiring-legend" role="group" aria-label="Wire tags: select to show only those wires">
-          {TAGS.map((tag) => {
-            const on = props.tagFilter.has(tag.id);
-            const n = d.wires.filter((w) => w.tags.includes(tag.id)).length;
-            return (
-              <button key={tag.id} type="button" aria-pressed={on} disabled={!n && !on} onClick={() => props.onTagFilter(toggle(props.tagFilter, tag.id))} title={`Show only ${tag.label.toLowerCase()} wires`}>
-                <i style={{ background: tag.color }} />{tag.label}<small>{n}</small>
-              </button>
-            );
-          })}
-          <span className="io-wiring-legend-note">┄ dotted: planned</span>
-        </span>
+        {legend}
         <span className="io-wiring-count">{counts}</span>
       </div>
     </div>

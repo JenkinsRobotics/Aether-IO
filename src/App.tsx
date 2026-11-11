@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AetherIcon,
   StudioDocumentBar as DocumentBar,
-  WorkspaceFileBar, NewFileDialog, FloatingToolbar, IconButton,
+  WorkspaceFileBar, NewFileDialog, FloatingToolbar, IconButton, Popover,
   MenuButton,
   StudioWorkspace as WorkspaceShell,
   standardAuxiliaryPanels,
@@ -290,7 +290,17 @@ export default function App() {
     id: tab.toLowerCase(), label: tab,
     groups: groups.filter((g) => g.tab === tab).map((g) => ({ id: g.id, label: g.label, tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })) })),
   }));
-  const viewTools = wiringOn ? wiring.viewTools : pcbOn ? pcbWs.viewTools : [];
+  // The board library is a task window opened from the aux tray, not a properties tab.
+  const [libraryAnchor, setLibraryAnchor] = useState<HTMLElement | null>(null);
+  const libraryOn = wiringOn || componentsOn;
+  const viewTools = [
+    ...(libraryOn ? [{ id: "aux:library", label: "Boards library", icon: "cpu" as AetherIconName, active: !!libraryAnchor }] : []),
+    ...(wiringOn ? wiring.viewTools : pcbOn ? pcbWs.viewTools : []),
+  ];
+  const trayAction = (id: string) => {
+    if (id === "aux:library") { setLibraryAnchor((a) => (a ? null : document.querySelector<HTMLElement>('.io-view-tray button[aria-label="Boards library"]'))); return; }
+    command(id);
+  };
   const header = (
     <DocumentBar className="io-document-bar" defaultHeaderPins={["theme","comments","apps","share"]} application={{ apps: applications, id: "io", name: "Aether IO", onHome: event => { if(event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return; event.preventDefault(); goHome(); }, onSettings: () => setSettings(true) }} documentName={project?.name} trailing={project ? <div role="group" aria-label="History">
       <IconButton label="Undo" appearance="glyph" disabled={!history.length} onClick={undo}><AetherIcon name="undo" /></IconButton>
@@ -393,8 +403,16 @@ export default function App() {
             onCommand={command} onPlacementChange={setPlacement} moreLabel="Tool bar options" />
         }
         sideBottom={{ right: viewTools.length ? (
-          <FloatingToolbar variant="document" ariaLabel="View tools" groups={[{ id: "view", label: "View", actions: viewTools.map((x) => ({ id: x.id, label: x.label, icon: <AetherIcon name={x.icon} />, pressed: !!x.active })) }]}
-            onAction={command} />
+          <div className="io-view-tray">
+            <FloatingToolbar variant="document" ariaLabel="View tools" groups={[{ id: "view", label: "View", actions: viewTools.map((x) => ({ id: x.id, label: x.label, icon: <AetherIcon name={x.icon} />, pressed: !!x.active })) }]}
+              onAction={trayAction} />
+            <Popover open={!!libraryAnchor && libraryOn} anchor={libraryAnchor} onClose={() => setLibraryAnchor(null)} placement="top-end" ariaLabel="Boards library" className="io-library-popover">
+              <div className="io-library-window">
+                <header><strong>Boards library</strong><span>{componentsOn ? "Open a board to edit it" : "Click to place, or drag onto the sheet"}</span></header>
+                {componentsOn ? wiring.componentLibrary : wiring.library}
+              </div>
+            </Popover>
+          </div>
         ) : null }}
         leftPanels={standardAuxiliaryPanels(standardWorkspacePanels([
           {
@@ -422,13 +440,11 @@ export default function App() {
         ] : componentsOn ? [
           { id: "properties", title: "Board", icon: <AetherIcon name="settings" />, content: wiring.componentProperties },
           { id: "part", title: "Part data", icon: <AetherIcon name="tag" />, content: wiring.componentPart },
-          { id: "library", title: "Boards", icon: <AetherIcon name="cpu" />, content: wiring.componentLibrary },
         ] : wiringOn ? [
           { id: "properties", title: "Properties", icon: <AetherIcon name="settings" />, content: wiring.properties },
           { id: "io", title: "IO list", icon: <AetherIcon name="list-numbered" />, content: wiring.ioList },
           { id: "sheet", title: "Sheet", icon: <AetherIcon name="rectangle" />, content: wiring.sheetPane },
           { id: "title", title: "Title block", icon: <AetherIcon name="document-text" />, content: wiring.titlePane },
-          { id: "library", title: "Boards", icon: <AetherIcon name="cpu" />, content: wiring.library },
         ] : [
           { id: "properties", title: "Properties", icon: <AetherIcon name="settings" />, content: properties },
           { id: "library", title: "Components", icon: <AetherIcon name="plus" />, content: library },

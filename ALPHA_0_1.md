@@ -53,7 +53,7 @@ My boards are saved as "My boards.aetherio" in My files (Studio Drive when hoste
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
-**Tool bar.** IO uses Aether CAD's integrated ribbon (Aether UI `0.2.0-alpha.278`, which also ships the shared FreeformCanvas): the
+**Tool bar.** IO uses Aether CAD's integrated ribbon (Aether UI `0.2.0-alpha.279`): the
 workspace selector sits in the ribbon, each workspace has its own tabs (Design/Output,
 Board/Exchange, Layout/Output), and the placement toggle switches between the floating bottom
 card and the docked full-width ribbon (remembered per browser). Undo and redo are in the
@@ -84,13 +84,22 @@ number from 100; any wire number can be edited.
 full; the view tray's jump-trace toggle (a sheet setting, so prints and exports follow it)
 draws marked wires as labelled "→ M1, M2…" stubs instead, grouped per pin.
 
+**Infinite sheets on FreeformCanvas.** System sheets (and any sheet set to Infinite canvas) use
+Aether UI's shared FreeformCanvas: its dot grid, zoom and fit controls, and annotations —
+sticky notes, text, shapes, ellipses, pen strokes, tables and connectors — from the ribbon's
+Annotate group, saved with the sheet and drawn in prints and SVG. IO's devices, pin-to-pin
+wires, hop-overs, routing, quick-connect arrows, run dragging, flow animation and jump traces
+run unchanged in the canvas's host layer.
+
 **Wire editing.** Press on any run of a wire and drag to move it sideways; a selected wire
 shows a handle on every movable run. The pin stubs stay put and square elbows rejoin them,
 including after the devices move. Reset route returns to the automatic route. Hop-overs keep
 clear of rounded corners, so crossings near a bend no longer draw a loop.
 
-**Panels.** The right side uses short tabs rather than one long scroll: Properties, IO list,
-Sheet, Title block and Boards on drawing sheets; Board, Part data and Boards in Components;
+**Panels.** The right side holds properties and configuration in short tabs rather than one
+long scroll: Properties, IO list, Sheet and Title block on drawing sheets; Board and Part data
+in Components. The Boards library is a task window opened from the aux tray (click to place,
+or drag onto the sheet);
 Selection, Board and Design rules on the PCB. Ribbon placement follows the layout preset, as
 in Aether CAD: floating by default, and docking the ribbon docks the panels.
 

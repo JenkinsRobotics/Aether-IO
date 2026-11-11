@@ -690,3 +690,18 @@ textarea {
 .io-gerber-side { display: grid; align-content: start; gap: 8px; padding: calc(max(var(--aui-studio-header-height, 0px), var(--aui-workspace-inset-top, 0px)) + 12px) 14px 14px calc(var(--aui-workspace-inset-left, 0px) + 14px); overflow: auto; color: var(--aether-color-text, #e7eef6); }
 .io-gerber-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .io-gerber-view { width: 100%; height: 100%; padding: calc(max(var(--aui-studio-header-height, 0px), var(--aui-workspace-inset-top, 0px)) + 12px) calc(var(--aui-workspace-inset-right, 0px) + 16px) 60px 16px; box-sizing: border-box; }
+
+/* Infinite sheets on the shared FreeformCanvas: the sheet theme colours the canvas; IO's drawing is its host layer. */
+.io-wiring-freeform .aui-freeform { --aui-freeform-bg: var(--io-sheet-bg); --aui-freeform-dot: var(--io-sheet-dot); }
+.io-wiring-layer { position: absolute; left: 0; top: 0; outline: none; }
+.io-wiring-layer[data-dragging="pan"] { cursor: grabbing; }
+/* Presses on empty canvas reach IO (pan, deselect) rather than falling through the layer. */
+.io-wiring-catch { position: absolute; left: -100000px; top: -100000px; width: 200000px; height: 200000px; }
+.io-wiring-freeform .io-wiring-hud-top { justify-content: space-between; }
+.io-wiring-freeform .io-wiring-hud-top .io-wiring-legend { flex: 0 1 auto; }
+
+/* Boards library: a task window from the aux tray */
+.io-library-window { display: grid; grid-template-rows: auto 1fr; width: 320px; max-height: min(560px, 70vh); min-height: 0; }
+.io-library-window > header { display: grid; gap: 2px; padding: 10px 12px 6px; border-bottom: 1px solid var(--aether-color-border); }
+.io-library-window > header span { font-size: 11px; color: var(--aether-color-text-faint); }
+.io-library-window .io-board-library { overflow: auto; min-height: 0; }

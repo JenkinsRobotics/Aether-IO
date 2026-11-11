@@ -47,6 +47,9 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const [animate, setAnimate] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [arrows, setArrows] = useState(false);
+  /** Infinite sheets: the FreeformCanvas annotation tool; "select" leaves the canvas to IO. */
+  const [annotate, setAnnotate] = useState("select");
+  const infinite = d.sheet.size === "infinite";
   const [fitSignal, setFitSignal] = useState(0);
   const boardLibrary = useBoardLibrary(notice);
   const userBoards = boardLibrary.boards;
@@ -104,7 +107,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     { id: "add", label: "Add", tab: "Design", tools: [
       { id: "wiring:board", label: "New board", icon: "cpu" },
       { id: "wiring:frame", label: "Group box", icon: "rectangle-dashed" },
-      { id: "wiring:note", label: "Text", icon: "text" },
+      ...(infinite ? [] : [{ id: "wiring:note", label: "Text", icon: "text" as AetherIconName }]),
       { id: "wiring:netlabel", label: "Net label", icon: "tag" },
       { id: "wiring:power", label: "Power", icon: "bolt" },
       { id: "wiring:ground", label: "Ground", icon: "arrow-down" },
@@ -114,6 +117,11 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
       { id: "wiring:delete", label: "Delete", icon: "delete", disabled: !selected.size },
       { id: "wiring:renumber", label: "Number wires by net", icon: "list-numbered", disabled: !d.wires.length },
     ] },
+    // Infinite sheets annotate with the shared FreeformCanvas tools, driven from the ribbon.
+    ...(infinite ? [{ id: "annotate", label: "Annotate", tab: "Design", tools: ([
+      ["select", "Select", "cursor"], ["sticky", "Sticky note", "notes"], ["text", "Text", "text"], ["rounded-rectangle", "Shape", "rectangle"],
+      ["ellipse", "Ellipse", "circle"], ["pen", "Pen", "pencil"], ["table", "Table", "grid-3"], ["connector", "Connector", "connector"],
+    ] as const).map(([tool, label, icon]) => ({ id: `annotate:${tool}`, label, icon: icon as AetherIconName, active: annotate === tool })) }] : []),
     { id: "output", label: "Output", tab: "Output", tools: [
       { id: "wiring:pdf", label: "Print / PDF", icon: "file-pdf" },
       { id: "wiring:svg", label: "Export SVG", icon: "file-vector" },
@@ -128,10 +136,11 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     { id: "wiring:numbers", label: "Wire numbers", icon: "list-numbered", active: showNumbers },
     { id: "wiring:animate", label: animate ? "Pause flow animation" : "Animate flow", icon: animate ? "pause" : "play", active: animate },
     { id: "wiring:arrows", label: arrows ? "Hide flow arrows" : "Show flow arrows on every line", icon: "arrow-right", active: arrows },
-    { id: "wiring:grid", label: showGrid ? "Hide grid" : "Show grid", icon: "grid-dots", active: showGrid },
+    ...(infinite ? [] : [{ id: "wiring:grid", label: showGrid ? "Hide grid" : "Show grid", icon: "grid-dots" as AetherIconName, active: showGrid }]),
     { id: "wiring:jumps", label: d.sheet.jumps ? "Show jump traces as full wires" : `Draw jump traces as stubs (${d.wires.filter((w) => w.reference).length} marked)`, icon: "link", active: !!d.sheet.jumps },
   ];
   const command = (id: string) => {
+    if (id.startsWith("annotate:")) { setAnnotate(id.slice(9)); return true; }
     switch (id) {
       case "wiring:board": newBoard(); return true;
       case "wiring:frame": addFrame(); return true;
@@ -160,7 +169,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const canvas = (
     <WiringCanvas diagram={d} theme={t} selected={selected} onSelect={setSelected} onChange={onChange} onDelete={remove}
       onDropBoard={(id, at) => { const b = boards.find((x) => x.id === id) ?? d.boards[id]; if (b) place(b, at); }}
-      onNotice={notice} showNumbers={showNumbers} animate={animate} showGrid={showGrid} arrows={arrows} tagFilter={tagFilter} onTagFilter={setTagFilter}
+      onNotice={notice} showNumbers={showNumbers} animate={animate} showGrid={showGrid} arrows={arrows} tool={annotate} onToolChange={setAnnotate} tagFilter={tagFilter} onTagFilter={setTagFilter}
       findings={warnings} fitSignal={fitSignal} />
   );
 

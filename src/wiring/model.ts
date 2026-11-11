@@ -97,6 +97,12 @@ export interface Wire {
   number?: string;
 }
 export interface Frame { id: string; x: number; y: number; w: number; h: number; label: string }
+/** A freeform annotation on an infinite sheet (Aether UI FreeformCanvas item): note, shape, sticky, pen, table, connector. */
+export interface Annotation {
+  id: string; kind: string; x: number; y: number; width: number; height: number;
+  text?: string; fill?: string; points?: readonly { x: number; y: number }[]; cells?: readonly (readonly string[])[];
+  from?: string; to?: string; src?: string; name?: string;
+}
 export interface Note { id: string; x: number; y: number; text: string; size: number }
 export interface TitleBlock {
   company: string; title: string; drawing: string; revision: string;
@@ -115,6 +121,8 @@ export interface Diagram {
   wires: Wire[];
   frames: Frame[];
   notes: Note[];
+  /** Freeform annotations (infinite sheets): sticky notes, shapes, text, pen strokes, tables. */
+  annotations?: Annotation[];
 }
 
 export const SHEETS: Record<SheetSize, { w: number; h: number; label: string }> = {
@@ -381,6 +389,7 @@ export function sheetBounds(d: Diagram, margin = 80) {
   }
   for (const f of d.frames) add(f.x, f.y, f.w, f.h);
   for (const n of d.notes) add(n.x, n.y - n.size, n.text.length * n.size * 0.6, n.size * 1.4 * n.text.split("\n").length);
+  for (const a of d.annotations ?? []) if (a.kind !== "connector") add(a.x, a.y, a.width, a.height);
   if (x1 === Infinity) return { x: 0, y: 0, w: 1200, h: 800 };
   return { x: Math.floor(x1 - margin), y: Math.floor(y1 - margin), w: Math.ceil(x2 - x1 + 2 * margin), h: Math.ceil(y2 - y1 + 2 * margin) };
 }
