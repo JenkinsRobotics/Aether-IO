@@ -96,9 +96,11 @@ export default function App() {
     [notice, setNotice] = useState("Ready"),
     [saved, setSaved] = useState(true);
   const [documentIdentity,setDocumentIdentity]=useState('initial');
+  // As in Aether CAD, one setting: a docked tool bar docks the panels, floating floats both.
+  const placement: "floating" | "docked" = preset === "docked" ? "docked" : "floating";
+  const setPlacement = (p: "floating" | "docked") => setPreset(p);
   const [ribbonTab, setRibbonTab] = useState("design");
-  const [placement, setPlacementState] = useState<"floating" | "docked">(() => { try { return localStorage.getItem("aether-io.toolbar-placement") === "docked" ? "docked" : "floating"; } catch { return "floating"; } });
-  const setPlacement = (p: "floating" | "docked") => { setPlacementState(p); try { localStorage.setItem("aether-io.toolbar-placement", p); } catch { /* per-viewer convenience only */ } };
+
   const hosted=isLocalDocument()||isStudioHosted();
   const persistence=useHostedDocument({app:'io',identity:documentIdentity,text:project?JSON.stringify(project):null,name:`${project?.name??'Untitled circuit'}.aetherio`,onLoad:(text,file)=>{
     const loaded=JSON.parse(text) as Project;
