@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { AetherIcon } from "@aether/ui";
 import { DiagramSvg, type Theme } from "./DiagramSvg";
 import {
-  SHEETS, TAGS, connect, devicesInFrame, endpointOf, nets, snap, splitKey, type Diagram,
+  TAGS, connect, deviceBox, devicesInFrame, endpointOf, nets, quickConnect, sheetBounds, snap, splitKey, type Diagram, type Side,
 } from "./model";
 import { middleSegment, routeAll, type P } from "./route";
 
@@ -24,6 +24,8 @@ export interface CanvasProps {
   onNotice: (text: string) => void;
   showNumbers: boolean;
   animate: boolean;
+  showGrid: boolean;
+  arrows: boolean;
   tagFilter: ReadonlySet<string>;
   onTagFilter: (tags: Set<string>) => void;
   findings: number;
@@ -36,7 +38,8 @@ export function WiringCanvas(props: CanvasProps) {
   const [view, setView] = useState({ x: 40, y: 40, zoom: 0.7 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [hover, setHover] = useState<{ kind: "device" | "wire" | "pin"; id: string } | null>(null);
-  const sheet = SHEETS[d.sheet.size];
+  const sheet = sheetBounds(d);
+  const infinite = d.sheet.size === "infinite";
 
   const fit = () => {
     const el = host.current;
@@ -44,12 +47,13 @@ export function WiringCanvas(props: CanvasProps) {
     // Fit inside the area the floating panels leave free.
     const css = getComputedStyle(el);
     const inset = (side: string) => parseFloat(css.getPropertyValue(`--aui-workspace-inset-${side}`)) || 0;
-    const l = inset("left"), r = inset("right"), top = inset("top") + (parseFloat(css.getPropertyValue("--aui-studio-header-height")) || 0) + 30, b = 46;
+    const l = inset("left"), r = inset("right"), top = Math.max(inset("top"), parseFloat(css.getPropertyValue("--aui-studio-header-height")) || 0) + 30, b = 46;
     const w = Math.max(200, el.clientWidth - l - r), h = Math.max(150, el.clientHeight - top - b);
-    const zoom = Math.min(w / sheet.w, h / sheet.h) * 0.97;
-    setView({ zoom, x: l + (w - sheet.w * zoom) / 2, y: top + (h - sheet.h * zoom) / 2 });
+    const zoom = Math.min(infinite ? 1.4 : 4, Math.min(w / sheet.w, h / sheet.h) * 0.97);
+    setView({ zoom, x: l + (w - sheet.w * zoom) / 2 - sheet.x * zoom, y: top + (h - sheet.h * zoom) / 2 - sheet.y * zoom });
   };
-  useEffect(fit, [props.fitSignal, d.sheet.size]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fit again once the floating panels have reported their insets.
+  useEffect(() => { fit(); const id = requestAnimationFrame(() => requestAnimationFrame(fit)); return () => cancelAnimationFrame(id); }, [props.fitSignal, d.sheet.size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const world = (clientX: number, clientY: number): P => {
     const r = host.current!.getBoundingClientRect();
@@ -146,7 +150,12 @@ export function WiringCanvas(props: CanvasProps) {
       return;
     }
     if (hit.kind === "handle") {
-      const [type, id] = hit.id.split(":");
+      const [type, id, side] = hit.id.split(":");
+      if (type === "quick") {
+        const r = quickConnect(d, id, side as Side);
+        if (r) { onChange(r.diagram); onSelect(new Set([r.id])); props.onNotice("Added and connected. Use the arrows again to keep building the flow."); }
+        return;
+      }
       if (type === "mid") {
         const pts = routeAll(d).find((r) => r.id === id)?.points ?? [];
         const seg = middleSegment(pts);
@@ -235,10 +244,30 @@ export function WiringCanvas(props: CanvasProps) {
     if (seg) handle = { x: (pts[seg[0]].x + pts[seg[1]].x) / 2, y: (pts[seg[0]].y + pts[seg[1]].y) / 2 };
   }
 
+  // Quick-connect arrows around the one selected device (Freeform style).
+  const selDevice = selected.size === 1 && !drag ? preview.devices.find((v) => selected.has(v.id)) : undefined;
+  const selBox = selDevice ? deviceBox(preview, selDevice) : null;
+  const quick = selBox ? ([
+    ["top", selBox.x + selBox.w / 2, selBox.y - 26],
+    ["right", selBox.x + selBox.w + selBox.reach + 26, selBox.y + selBox.h / 2],
+    ["bottom", selBox.x + selBox.w / 2, selBox.y + selBox.h + 30],
+    ["left", selBox.x - selBox.reach - 26, selBox.y + selBox.h / 2],
+  ] as const) : [];
+  const rot: Record<Side, number> = { right: 0, bottom: 90, left: 180, top: 270 };
+
   const draftFrom = drag?.kind === "wire" ? drag.start : null;
   const counts = `${d.devices.length} devices · ${d.wires.length} wires`;
   return (
-    <div className="io-wiring" style={{ background: t.bg }}>
+    <div className="io-wiring" style={{
+      background: t.bg,
+      // The infinite canvas paints its grid on the host, so it never runs out as you pan.
+      ...(infinite && props.showGrid && t.grid !== "none" ? {
+        backgroundImage: t.grid === "dots" ? `radial-gradient(circle, ${t.gridColor} ${Math.max(0.6, view.zoom)}px, transparent ${Math.max(0.6, view.zoom) + 0.4}px)`
+          : `linear-gradient(${t.gridColor} 1px, transparent 1px), linear-gradient(90deg, ${t.gridColor} 1px, transparent 1px)`,
+        backgroundSize: `${20 * view.zoom}px ${20 * view.zoom}px`,
+        backgroundPosition: `${view.x}px ${view.y}px`,
+      } : {}),
+    }}>
       <div
         ref={host} className="io-wiring-host" tabIndex={0} aria-label="Wiring diagram canvas. Drag from a pin to another pin to wire them. Drag devices to move them; wires follow."
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => !drag && setHover(null)} onKeyDown={keyDown}
@@ -248,7 +277,14 @@ export function WiringCanvas(props: CanvasProps) {
       >
         <div className="io-wiring-sheet" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           <DiagramSvg diagram={preview} theme={t}
-            view={{ selected, focus, tagFilter: props.tagFilter, showNumbers: props.showNumbers, animate: props.animate, interactive: true, draft: draftFrom && drag?.kind === "wire" ? { from: draftFrom, to: drag.to } : null }}>
+            view={{ selected, focus, tagFilter: props.tagFilter, showNumbers: props.showNumbers, animate: props.animate, grid: props.showGrid, arrows: props.arrows, interactive: true, draft: draftFrom && drag?.kind === "wire" ? { from: draftFrom, to: drag.to } : null }}>
+            {quick.map(([side, x, y]) => (
+              <g key={side} data-handle={`quick:${selDevice!.id}:${side}`} transform={`translate(${x} ${y}) rotate(${rot[side]})`} style={{ cursor: "pointer" }}>
+                <circle r={9} fill={t.card} stroke={t.accent} strokeWidth={1.2} opacity={0.95} />
+                <path d="M-4 0H4M1 -3L4 0L1 3" fill="none" stroke={t.accent} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+                <title>{`Add a connected ${side === "top" ? "node above" : side === "bottom" ? "node below" : `node to the ${side}`}`}</title>
+              </g>
+            ))}
             {handle && <rect data-handle={`mid:${selWire!.id}`} x={handle.x - 5} y={handle.y - 5} width={10} height={10} rx={2} fill={t.accent} stroke={t.bg} strokeWidth={1.5} style={{ cursor: "grab" }}><title>Drag to re-route this wire</title></rect>}
           </DiagramSvg>
         </div>

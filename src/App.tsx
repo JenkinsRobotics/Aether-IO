@@ -34,7 +34,7 @@ import {
 import { Home } from "./Home";
 import { useWiringWorkspace } from "./wiring/WiringWorkspace";
 import { usePcbWorkspace } from "./pcb/PcbWorkspace";
-import { newSchematic } from "./wiring/legacy";
+import { newSchematic, newSystemSheet } from "./wiring/legacy";
 import {
   createProject,
   addPart,
@@ -51,6 +51,7 @@ const workspaces = [
   { id: "schematic", label: "Schematic" },
   { id: "pcb", label: "PCB Layout" },
   { id: "wiring", label: "Wiring" },
+  { id: "system", label: "System" },
   { id: "firmware", label: "Firmware" },
   { id: "simulation", label: "Simulation" },
   { id: "3d", label: "3D View" },
@@ -107,14 +108,14 @@ export default function App() {
     document.addEventListener("aether-open-settings", openSettings);
     return () => document.removeEventListener("aether-open-settings", openSettings);
   }, []);
-  const isCanvas = ["schematic", "pcb", "wiring"].includes(workspace);
+  const isCanvas = ["schematic", "pcb", "wiring", "system"].includes(workspace);
   const part = project?.parts.find((p) => p.id === selected);
   // Schematic and Wiring are two sheets of the same document, drawn by one engine.
-  const wiringOn = workspace === "wiring" || workspace === "schematic";
-  const sheetKey = workspace === "schematic" ? "schematic" : "diagram";
+  const wiringOn = workspace === "wiring" || workspace === "schematic" || workspace === "system";
+  const sheetKey = workspace === "schematic" ? "schematic" : workspace === "system" ? "system" : "diagram";
   const wiring = useWiringWorkspace({
     diagram: project?.[sheetKey],
-    blank: () => (sheetKey === "schematic" ? newSchematic(project ?? undefined) : undefined),
+    blank: () => (sheetKey === "schematic" ? newSchematic(project ?? undefined) : sheetKey === "system" ? newSystemSheet() : undefined),
     sheetKey: `${project?.id}:${sheetKey}`,
     name: project?.name ?? "Circuit",
     onChange: (diagram) => project && change({ ...project, [sheetKey]: diagram }),
@@ -162,7 +163,7 @@ export default function App() {
     setProject(p);
     setHistory([]);
     setFuture([]);
-    setWorkspace(p.library ? "components" : p.diagram || p.name === "Hardware bench" ? "wiring" : "schematic");
+    setWorkspace(p.library ? "components" : p.diagram || p.name === "Hardware bench" ? "wiring" : p.system ? "system" : "schematic");
     setSelected(p.parts[0]?.id ?? "");
   })().catch(e=>setNotice(e.message)); };
   const undo = () => {

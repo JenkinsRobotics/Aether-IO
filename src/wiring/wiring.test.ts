@@ -211,3 +211,46 @@ test("an old toy schematic converts into a real sheet with every wire on a real 
   expect(sheet.sheet.deviceView).toBe("schematic");
   expect(newSchematic(createProject("Blank", true)).devices).toHaveLength(0);
 });
+
+test("quick connect adds a copy beside the node and wires the facing pins (Freeform style)", async () => {
+  const { quickConnect, sheetBounds, nextTag } = await import("./model");
+  const node = block("node", "Node", "Flow", ["In"], ["Out"], { width: 150 });
+  let d = addDevice(emptyDiagram("infinite"), node, 0, 0);
+  const first = d.devices[0];
+  const r = quickConnect(d, first.id, "right")!;
+  d = r.diagram;
+  const copy = d.devices.find((v) => v.id === r.id)!;
+  expect(copy.x).toBeGreaterThan(first.x + 150);
+  expect(copy.y).toBe(first.y);
+  expect(d.wires).toHaveLength(1);
+  expect(d.wires[0].from).toBe(`${first.id}:Out`);
+  expect(d.wires[0].to).toBe(`${copy.id}:In`);
+  // Going left wires the copy's output into this node's input.
+  const left = quickConnect(d, first.id, "left")!;
+  expect(left.diagram.wires.at(-1)!.from).toBe(`${first.id}:In`);
+  // Infinite sheets size to the drawing, wherever it is.
+  const b = sheetBounds(d);
+  expect(b.x).toBeLessThan(0);
+  expect(b.x + b.w).toBeGreaterThan(copy.x + 150);
+  // P&ID equipment takes loop-style tags.
+  const pump = symbolBoard("p", "Pump", "P&ID", "pump", ["Suction", "Discharge"]);
+  const withPump = addDevice(emptyDiagram(), pump, 0, 0);
+  expect(withPump.devices[0].tag).toBe("P-101");
+  expect(nextTag(withPump, pump)).toBe("P-102");
+});
+
+test("line marks sample along the route and the system examples build cleanly", async () => {
+  const { alongRoute } = await import("./DiagramSvg");
+  const marks = alongRoute([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }], 40, 20);
+  expect(marks.map((m) => [m.x, m.y])).toEqual([[20, 0], [60, 0], [100, 0], [100, 40]]);
+  expect(marks[3].dy).toBe(1);
+  const { EXAMPLES } = await import("./examples");
+  for (const id of ["avatar-flow", "cooling-loop"]) {
+    const e = EXAMPLES.find((x) => x.id === id)!;
+    expect(e.section).toBe("system");
+    const d = e.make();
+    expect(d.sheet.size).toBe("infinite");
+    expect(d.wires.every((w) => endpointOf(d, w.from) && endpointOf(d, w.to))).toBe(true);
+    expect(d.wires.some((w) => w.arrow)).toBe(true);
+  }
+});

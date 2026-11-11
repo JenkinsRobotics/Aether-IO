@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { DiagramSvg, theme as themeById } from "./DiagramSvg";
-import { SHEETS, wireListCSV, type Diagram } from "./model";
+import { sheetBounds, wireListCSV, type Diagram } from "./model";
 
 /** Exports always draw on paper unless asked otherwise, so prints stay clean black-on-white vectors. */
 export function diagramSVG(d: Diagram, themeId = "paper") {
-  const s = SHEETS[d.sheet.size];
+  const s = sheetBounds(d);
   const markup = renderToStaticMarkup(<DiagramSvg diagram={d} theme={themeById(themeId)} width={s.w} height={s.h} />);
   return `<?xml version="1.0" encoding="UTF-8"?>\n${markup}`;
 }
@@ -24,7 +24,7 @@ export const exportWireList = (d: Diagram, name: string) => save(`${base(d, name
 
 /** Print through the browser's own dialog: "Save as PDF" keeps every line as a vector. */
 export function printPDF(d: Diagram, name: string) {
-  const s = SHEETS[d.sheet.size];
+  const s = sheetBounds(d);
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(frame);

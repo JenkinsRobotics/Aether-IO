@@ -1,7 +1,7 @@
 import { IO_UPDATES } from "./IOUpdates";
 import { EXAMPLES } from "./wiring/examples";
 import { DiagramSvg, theme as diagramTheme } from "./wiring/DiagramSvg";
-import { SHEETS } from "./wiring/model";
+import { sheetBounds } from "./wiring/model";
 import { documentRequest, encodeDocument, type HostedDocument } from '@aether/session/documents';
 import {
   ApplicationListHeading,
@@ -173,6 +173,6 @@ export function Home({
 /** Live thumbnail of a wiring example, drawn by the same renderer as the editor. */
 function ExamplePreview({ id }: { id: string }) {
   const d = EXAMPLES.find((e) => e.id === id)!.make();
-  const s = SHEETS[d.sheet.size];
-  return <span className="io-template-preview"><DiagramSvg diagram={d} theme={diagramTheme(d.sheet.theme ?? "grid")} viewBox={`0 0 ${s.w} ${s.h}`} width={150} height={Math.round(150 * s.h / s.w)} /></span>;
+  const s = sheetBounds(d);
+  return <span className="io-template-preview"><DiagramSvg diagram={d} theme={diagramTheme(d.sheet.theme ?? "grid")} viewBox={`${s.x} ${s.y} ${s.w} ${s.h}`} width={150} height={Math.round(150 * s.h / s.w)} /></span>;
 }

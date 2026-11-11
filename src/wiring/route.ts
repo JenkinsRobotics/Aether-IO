@@ -31,8 +31,15 @@ export function routeWire(a: P & { side: Side }, b: P & { side: Side }, mid?: nu
   } else if (!horizontal(a.side) && !horizontal(b.side)) {
     const my = mid ?? (a.side === b.side ? (a.side === "bottom" ? Math.max(a1.y, b1.y) : Math.min(a1.y, b1.y)) : (a1.y + b1.y) / 2);
     path = [a, a1, { x: a1.x, y: my }, { x: b1.x, y: my }, b1, b];
-  } else if (horizontal(a.side)) path = [a, a1, { x: b1.x, y: a1.y }, b1, b];
-  else path = [a, a1, { x: a1.x, y: b1.y }, b1, b];
+  } else if (horizontal(a.side)) {
+    // One L bend, unless it would reach a top/bottom pin from behind (through its device):
+    // then turn first and come in from the pin's own side.
+    const behind = (b.side === "top" && a1.y > b1.y) || (b.side === "bottom" && a1.y < b1.y);
+    path = behind ? [a, a1, { x: a1.x, y: b1.y }, b1, b] : [a, a1, { x: b1.x, y: a1.y }, b1, b];
+  } else {
+    const behind = (a.side === "top" && b1.y > a1.y) || (a.side === "bottom" && b1.y < a1.y);
+    path = behind ? [a, a1, { x: b1.x, y: a1.y }, b1, b] : [a, a1, { x: a1.x, y: b1.y }, b1, b];
+  }
   return simplify(path.map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })));
 }
 

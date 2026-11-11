@@ -1,7 +1,7 @@
 // Built-in examples. The first two recreate Jonathan's printed Affinity wire diagrams
 // (RBC training panel, Jenkins Robotics tactile sensor) as live, editable documents.
 import { BUILT_IN } from "./library";
-import { emptyDiagram, type Diagram, type SheetSize, type Wire } from "./model";
+import { block, emptyDiagram, type BoardDef, type Diagram, type SheetSize, type Wire } from "./model";
 
 const boards = Object.fromEntries(BUILT_IN.map((b) => [b.id, b]));
 
@@ -10,8 +10,9 @@ function builder(size: SheetSize, theme: string, title: Partial<Diagram["sheet"]
   d.sheet.theme = theme;
   Object.assign(d.sheet.title, title);
   let n = 0;
-  const add = (board: string, x: number, y: number, tag: string, extra: { title?: string; note?: string } = {}) => {
-    d.boards[board] = boards[board];
+  const add = (board: string | BoardDef, x: number, y: number, tag: string, extra: { title?: string; note?: string; value?: string } = {}) => {
+    if (typeof board !== "string") { d.boards[board.id] = board; board = board.id; }
+    else d.boards[board] = boards[board];
     d.devices.push({ id: `d-${tag}`, board, tag, x, y, ...extra });
     return `d-${tag}`;
   };
@@ -25,7 +26,7 @@ function builder(size: SheetSize, theme: string, title: Partial<Diagram["sheet"]
     return `${device}:${p.id}`;
   };
   const wire = (a: string, ap: string, b: string, bp: string, tag: string, more: Partial<Wire> = {}) => {
-    d.wires.push({ id: `w${++n}`, from: pin(a, ap), to: pin(b, bp), tags: [tag], ...more });
+    d.wires.push({ id: `w${++n}`, from: pin(a, ap), to: pin(b, bp), tags: tag ? [tag] : [], ...more });
   };
   return { d, add, wire };
 }
@@ -174,8 +175,61 @@ function servoRig(): Diagram {
   return d;
 }
 
-export const EXAMPLES: { id: string; name: string; tagline: string; description: string; make: () => Diagram }[] = [
+// System examples: infinite canvas, flow arrows and ISA line types.
+function avatarFlow(): Diagram {
+  const { d, add, wire } = builder("infinite", "grid", { title: "Avatar data flow", drawing: "SYS-AVATAR-01" });
+  const node = (id: string, name: string, ins: string[], outs: string[], category = "Avatar pipeline") => block(id, name, category, ins, outs, { width: 180 });
+  const mic = add(node("av-mic", "Microphone", [], ["audio"]), 0, 60, "IN1", { note: "48 kHz mono" });
+  const stt = add(node("av-stt", "Speech to text", ["audio"], ["text", "partials"]), 260, 40, "STT", { note: "Whisper · streaming" });
+  const llm = add(node("av-llm", "Language model", ["text", "tool results"], ["reply stream", "tool calls", "feelings"]), 540, 20, "LLM", { note: "local model" });
+  const tools = add(node("av-tools", "Tools", ["tool calls"], ["results"]), 540, 260, "TOOL");
+  const tts = add(node("av-tts", "Text to speech", ["reply stream"], ["speech audio", "mouth shape", "emphasis beats"]), 840, 0, "TTS", { note: "Kokoro (MLX)" });
+  const spk = add(node("av-spk", "Speaker", ["audio"], []), 1140, 0, "OUT1");
+  const anim = add(node("av-anim", "Animation", ["mouth shape", "emphasis beats", "feelings"], ["servo targets"]), 1140, 160, "ANIM", { note: "springs · idle life · gestures" });
+  const servo = add(node("av-servo", "Servo driver", ["servo targets"], [], "Hardware"), 1440, 180, "A1", { note: "PCA9685 over I²C" });
+  const data = { line: "data" as const, arrow: true };
+  wire(mic, "audio", stt, "audio", "signal", data);
+  wire(stt, "text", llm, "text", "network", data);
+  wire(llm, "tool calls", tools, "tool calls", "network", data);
+  wire(tools, "results", llm, "tool results", "network", data);
+  wire(llm, "reply stream", tts, "reply stream", "network", data);
+  wire(tts, "speech audio", spk, "audio", "signal", data);
+  wire(tts, "mouth shape", anim, "mouth shape", "io", data);
+  wire(tts, "emphasis beats", anim, "emphasis beats", "io", data);
+  wire(llm, "feelings", anim, "feelings", "io", { ...data, planned: true });
+  wire(anim, "servo targets", servo, "servo targets", "io", { arrow: true, line: "signal" });
+  d.notes.push({ id: "n-legend", x: 0, y: 330, text: "Data links (o) carry streams between stages; dashed is an electrical signal.\nDotted: planned. Turn on Animate flow in the view tray to watch it run.", size: 12 });
+  return d;
+}
+
+function coolingLoop(): Diagram {
+  const { d, add, wire } = builder("infinite", "grid-light", { title: "Cooling water loop", drawing: "PID-COOL-01" });
+  const tk = add("pid-tank", 0, 150, "TK-101", { value: "200 L" });
+  const p = add("pid-pump", 160, 241, "P-101", { value: "40 L/min" });
+  const fl = add("pid-filter", 340, 241, "FL-101");
+  const fv = add("pid-control", 520, 241, "FV-101");
+  const hx = add("pid-hx", 700, 241, "E-101", { value: "chiller" });
+  const pt = add("pid-instrument", 200, 60, "PT-101");
+  const tt = add("pid-instrument", 820, 60, "TT-101");
+  const tic = add("pid-instrument-panel", 560, -40, "TIC-101", { title: "PLC loop" });
+  const proc = { line: "process" as const, arrow: true };
+  wire(tk, "Outlet", p, "Suction", "", proc);
+  wire(p, "Discharge", fl, "In", "", proc);
+  wire(fl, "Out", fv, "In", "", proc);
+  wire(fv, "Out", hx, "In", "", proc);
+  wire(hx, "Out", tk, "Top", "", proc);
+  wire(pt, "Process", p, "Discharge", "");
+  wire(tt, "Process", hx, "Out", "");
+  wire(tt, "Signal out", tic, "Signal in", "io", { line: "signal", arrow: true });
+  wire(tic, "Signal out", fv, "Actuator", "io", { line: "pneumatic", arrow: true });
+  d.notes.push({ id: "n-loop", x: 0, y: 330, text: "TIC-101 holds the return temperature by throttling FV-101 (pneumatic //).\nPT-101 watches pump discharge pressure.", size: 12 });
+  return d;
+}
+
+export const EXAMPLES: { id: string; name: string; tagline: string; description: string; make: () => Diagram; section?: "diagram" | "system" }[] = [
   { id: "training-panel", name: "RBC pallet training panel", tagline: "Wire diagram example · WAGO IO panel", description: "Recreated from RWD training print: robot controller, WAGO EtherNet/IP IO, sensors, switches, relays, stack light and 120 VAC supply.", make: trainingPanel },
   { id: "tactile-sensor", name: "Tactile sensor (Arduino Nano)", tagline: "Wire diagram example · sensors", description: "Recreated from the Jenkins Robotics JRTSWD1 print: NeoPixel ring, OLED, FSR, thermistor and Hall sensor.", make: tactileSensor },
   { id: "servo-rig", name: "ESP32 head servo rig", tagline: "Wire diagram example · servos", description: "ESP32 driving a PCA9685 and six servos on a 5 V rail, in the node-grid look.", make: servoRig },
+  { id: "avatar-flow", name: "Avatar data flow", tagline: "System example · data flow", description: "Microphone to speech-to-text, language model, text-to-speech, animation and servos, as flow nodes with data links on an infinite canvas.", make: avatarFlow, section: "system" },
+  { id: "cooling-loop", name: "Cooling water loop", tagline: "System example · P&ID", description: "Tank, pump, filter, control valve and heat exchanger with ISA instrument bubbles, process lines and a pneumatic control signal.", make: coolingLoop, section: "system" },
 ];

@@ -6,6 +6,6 @@ export function createDocument(name: string, blank = true, example?: string): Fi
   if (!base) throw new Error('Enter a circuit name.');
   const project = createProject(base, blank);
   const made = EXAMPLES.find((e) => e.id === example);
-  if (made) project.diagram = made.make();
+  if (made) project[made.section ?? "diagram"] = made.make();
   return new File([JSON.stringify(project)], `${base}.aetherio`, { type: 'application/json' });
 }

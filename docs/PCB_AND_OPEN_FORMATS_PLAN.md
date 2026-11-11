@@ -13,7 +13,8 @@ edits one section. There is no separate part, library or PCB file type.
 | Workspace | Builds | `.aetherio` section | Status |
 |---|---|---|---|
 | Components | Boards/parts: IO list, views, footprint link, part data | `library` (reusable boards; "My boards.aetherio") + `diagram.boards` (copies used by a document) | **shipped** |
-| Wiring | System and panel wire diagrams, harness references | `diagram` | **shipped** |
+| Wiring | Panel and device wire diagrams, harness references | `diagram` | **shipped** |
+| System | P&ID, block and data-flow diagrams (ISA-5.1 lines, instruments) on an infinite canvas | `system` | **shipped** (0.1.15) |
 | Schematic | Component-level circuits, nets, buses, hierarchical sheets | `schematic` | **shipped** (labels, power ports, ERC, netlists; buses and hierarchy planned) |
 | PCB | Board outline, stack-up, placement, routing, pours, DRC | `pcb` | **started** (placement, routing, vias, DRC, Gerber/drill out) |
 | Harness | Cables, connectors, lengths, manufacturing drawing | `diagram` / `harness` | planned |

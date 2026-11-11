@@ -31,3 +31,11 @@ export function newSchematic(project?: Project): Diagram {
   });
   return d;
 }
+
+/** A new System sheet: an infinite node-grid canvas with no paper or title block. */
+export function newSystemSheet(): Diagram {
+  const d = emptyDiagram("infinite");
+  d.sheet.theme = "grid";
+  d.sheet.title.title = "System diagram";
+  return d;
+}

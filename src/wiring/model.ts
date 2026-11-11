@@ -6,7 +6,17 @@ export type SymbolKind =
   | "resistor" | "capacitor" | "led" | "diode" | "fuse" | "breaker"
   | "no-contact" | "nc-contact" | "pb-no" | "pb-nc" | "coil" | "lamp"
   | "motor" | "solenoid" | "thermistor" | "ground" | "terminal" | "outlet"
-  | "net-label" | "power";
+  | "net-label" | "power"
+  // Process and instrumentation (ISA-5.1 / ISO 10628 style) for System diagrams.
+  | "pump" | "valve" | "check-valve" | "control-valve" | "tank" | "filter" | "heat-exchanger" | "fan" | "compressor"
+  | "instrument" | "instrument-panel";
+/** Line types for P&ID and system diagrams (ISA-5.1). Unset: an ordinary wire. */
+export type LineKind = "process" | "signal" | "pneumatic" | "hydraulic" | "data" | "mechanical";
+export const LINE_KINDS: { id: LineKind; label: string }[] = [
+  { id: "process", label: "Process line (pipe)" }, { id: "signal", label: "Electrical signal (dashed)" },
+  { id: "pneumatic", label: "Pneumatic signal (//)" }, { id: "hydraulic", label: "Hydraulic signal (L)" },
+  { id: "data", label: "Data / software link (o)" }, { id: "mechanical", label: "Mechanical link" },
+];
 export type Glyph = "relay" | "sensor" | "supply" | "stacklight" | "board";
 
 export interface PinDef {
@@ -71,6 +81,10 @@ export interface Wire {
   reference?: boolean;
   /** Drawn dotted: designed but not yet wired or verified on the bench. */
   planned?: boolean;
+  /** P&ID line type; changes how the line is drawn, not what it connects. */
+  line?: LineKind;
+  /** Flow direction arrow, pointing from `from` to `to`. */
+  arrow?: boolean;
 }
 export interface Frame { id: string; x: number; y: number; w: number; h: number; label: string }
 export interface Note { id: string; x: number; y: number; text: string; size: number }
@@ -78,7 +92,8 @@ export interface TitleBlock {
   company: string; title: string; drawing: string; revision: string;
   designedBy: string; approvedBy: string; date: string; sheet: string;
 }
-export type SheetSize = "letter" | "tabloid";
+/** "infinite": no paper or title block; the canvas grows with the drawing (System default). */
+export type SheetSize = "letter" | "tabloid" | "infinite";
 export interface Diagram {
   version: 1;
   /** theme: the background the document opens with (node grid, paper, …); viewers may switch. */
@@ -93,6 +108,7 @@ export interface Diagram {
 export const SHEETS: Record<SheetSize, { w: number; h: number; label: string }> = {
   letter: { w: 1056, h: 816, label: "Letter 11 × 8.5 in" },
   tabloid: { w: 1632, h: 1056, label: "Tabloid 17 × 11 in" },
+  infinite: { w: 1632, h: 1056, label: "Infinite canvas" },
 };
 export const GRID = 5;
 export const snap = (v: number) => Math.round(v / GRID) * GRID;
@@ -236,6 +252,21 @@ export function symbolBoard(id: string, name: string, category: string, symbol: 
     return { id, name, category, style: "symbol", symbol, width: 40, height: 40, pins: [{ id: "1", label: "GND", side: "top", offset: 20, type: "ground" }] };
   if (symbol === "terminal")
     return { id, name, category, style: "symbol", symbol, width: 30, height: 30, pins: [{ id: "1", label: "1", side: "left", offset: 15 }, { id: "2", label: "2", side: "right", offset: 15 }] };
+  if (symbol === "tank")
+    return { id, name, category, style: "symbol", symbol, width: 60, height: 90, pins: [
+      { id: "1", label: "Inlet", side: "left", offset: 21 }, { id: "2", label: "Outlet", side: "right", offset: 61 },
+      { id: "3", label: "Top", side: "top", offset: 30 }, { id: "4", label: "Drain", side: "bottom", offset: 30 },
+    ] };
+  if (symbol === "control-valve")
+    return { id, name, category, style: "symbol", symbol, width: 80, height: 40, pins: [
+      { id: "1", label: labels[0], side: "left", offset: 20 }, { id: "2", label: labels[1], side: "right", offset: 20 },
+      { id: "3", label: "Actuator", side: "top", offset: 40 },
+    ] };
+  if (symbol === "instrument" || symbol === "instrument-panel")
+    return { id, name, category, style: "symbol", symbol, width: 40, height: 40, pins: [
+      { id: "1", label: "Signal in", side: "left", offset: 20 }, { id: "2", label: "Signal out", side: "right", offset: 20 },
+      { id: "3", label: "Process", side: "bottom", offset: 20 },
+    ] };
   return {
     id, name, category, style: "symbol", symbol, width: 80, height: 40,
     pins: [
@@ -292,10 +323,69 @@ export function endpointOf(d: Diagram, key: string) {
   return dev && board ? pinPoint(dev, board, pin, viewOf(d, dev)) : null;
 }
 
+/** A device's drawn box (pin stubs excluded) in sheet units. */
+export function deviceBox(d: Pick<Diagram, "boards" | "sheet">, v: Device) {
+  const b = d.boards[v.board];
+  if (!b) return null;
+  const s = deviceShape(b, viewOf(d, v));
+  return { x: v.x, y: v.y, w: s.w, h: s.h, reach: s.reach };
+}
+
+/**
+ * Freeform-style quick connect: a copy of the device placed beside it on `side`, wired from a
+ * free pin facing that way to the copy's pin facing back. Returns the new device's id too.
+ */
+export function quickConnect(d: Diagram, deviceId: string, side: Side): { diagram: Diagram; id: string } | null {
+  const v = d.devices.find((x) => x.id === deviceId), box = v && deviceBox(d, v), b = v && d.boards[v.board];
+  if (!v || !box || !b) return null;
+  const gap = 90 + box.reach * 2;
+  const x = side === "left" ? v.x - box.w - gap : side === "right" ? v.x + box.w + gap : v.x;
+  const y = side === "top" ? v.y - box.h - gap : side === "bottom" ? v.y + box.h + gap : v.y;
+  const placed = addDevice(d, b, snap(x), snap(y));
+  const copy = placed.devices.at(-1)!;
+  const opposite: Record<Side, Side> = { left: "right", right: "left", top: "bottom", bottom: "top" };
+  const used = new Set(d.wires.flatMap((w) => [w.from, w.to]));
+  const pick = (want: Side, fallback: Side, owner: string, skipUsed: boolean) => {
+    const on = (s: Side) => b.pins.filter((p) => p.side === s && !(skipUsed && used.has(pinKey(owner, p.id))));
+    return (on(want)[0] ?? on(fallback)[0] ?? b.pins[0])?.id;
+  };
+  const from = pick(side, side === "left" ? "left" : "right", v.id, true);
+  const to = pick(opposite[side], side === "left" ? "right" : "left", copy.id, false);
+  const wired = from && to ? connect(placed, pinKey(v.id, from), pinKey(copy.id, to)) : placed;
+  return { diagram: wired, id: copy.id };
+}
+
+/** The drawn area: the paper for sheet sizes; the drawing plus a margin on an infinite canvas. */
+export function sheetBounds(d: Diagram, margin = 80) {
+  const paper = SHEETS[d.sheet.size];
+  if (d.sheet.size !== "infinite") return { x: 0, y: 0, w: paper.w, h: paper.h };
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  const add = (x: number, y: number, w: number, h: number) => { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x + w); y2 = Math.max(y2, y + h); };
+  for (const v of d.devices) {
+    const b = d.boards[v.board];
+    if (!b) continue;
+    const s = deviceShape(b, viewOf(d, v));
+    add(v.x - s.reach - 20, v.y - 30, s.w + 2 * s.reach + 40, s.h + 50);
+  }
+  for (const f of d.frames) add(f.x, f.y, f.w, f.h);
+  for (const n of d.notes) add(n.x, n.y - n.size, n.text.length * n.size * 0.6, n.size * 1.4 * n.text.split("\n").length);
+  if (x1 === Infinity) return { x: 0, y: 0, w: 1200, h: 800 };
+  return { x: Math.floor(x1 - margin), y: Math.floor(y1 - margin), w: Math.ceil(x2 - x1 + 2 * margin), h: Math.ceil(y2 - y1 + 2 * margin) };
+}
+
 let counter = 0;
 export const uid = (prefix: string) => `${prefix}${Date.now().toString(36)}${(counter++).toString(36)}`;
 
+// P&ID equipment and instruments take loop-style tags: P-101, PT-101.
+const PID_TAGS: Record<string, string> = { pump: "P", valve: "V", "check-valve": "V", "control-valve": "FV", tank: "TK", filter: "FL", "heat-exchanger": "E", fan: "FN", compressor: "CP", instrument: "PT", "instrument-panel": "PI" };
+
 export function nextTag(d: Diagram, board: BoardDef) {
+  const pid = board.style === "symbol" ? PID_TAGS[board.symbol ?? ""] : undefined;
+  if (pid) {
+    let n = 101;
+    while (d.devices.some((v) => v.tag === `${pid}-${n}`)) n++;
+    return `${pid}-${n}`;
+  }
   const prefix = board.style === "symbol"
     ? ({ resistor: "R", thermistor: "RT", capacitor: "C", led: "D", diode: "D", fuse: "F", breaker: "Q", coil: "K", lamp: "H", motor: "M", solenoid: "Y", outlet: "X", terminal: "X", ground: "PE" } as Record<string, string>)[board.symbol ?? ""] ?? "S"
     : board.glyph === "relay" ? "K" : board.glyph === "sensor" ? "B" : board.glyph === "supply" ? "G" : "A";

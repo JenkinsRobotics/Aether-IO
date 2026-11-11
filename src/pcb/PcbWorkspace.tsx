@@ -277,12 +277,12 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     if (!el) return;
     const css = getComputedStyle(el);
     const inset = (s: string) => parseFloat(css.getPropertyValue(`--aui-workspace-inset-${s}`)) || 0;
-    const l = inset("left"), r = inset("right"), t = inset("top") + (parseFloat(css.getPropertyValue("--aui-studio-header-height")) || 0) + 30, b = 30;
+    const l = inset("left"), r = inset("right"), t = Math.max(inset("top"), parseFloat(css.getPropertyValue("--aui-studio-header-height")) || 0) + 30, b = 30;
     const w = Math.max(200, el.clientWidth - l - r), h = Math.max(150, el.clientHeight - t - b);
     const zoom = Math.min(w / (ext.w * PX), h / (ext.h * PX)) * 0.95;
     setView({ zoom, x: l + (w - ext.w * PX * zoom) / 2 - ext.x * PX * zoom, y: t + (h - ext.h * PX * zoom) / 2 - ext.y * PX * zoom });
   };
-  useEffect(doFit, [fitSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { doFit(); const id = requestAnimationFrame(() => requestAnimationFrame(doFit)); return () => cancelAnimationFrame(id); }, [fitSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = host.current;
     if (!el) return;

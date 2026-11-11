@@ -7,6 +7,7 @@ export type Workspace =
   | "schematic"
   | "pcb"
   | "wiring"
+  | "system"
   | "firmware"
   | "simulation"
   | "3d"
@@ -38,6 +39,8 @@ export interface Project {
   diagram?: Diagram;
   /** Schematic section: component-level sheet on the same engine as the wiring diagram. */
   schematic?: Diagram;
+  /** System section: P&ID, block and data-flow diagram on an infinite canvas (same engine). */
+  system?: Diagram;
   /** PCB section: board outline, footprint placement, tracks and vias (nets come from the schematic). */
   pcb?: Pcb;
   /** Component library section: reusable boards (e.g. "My boards.aetherio"). */

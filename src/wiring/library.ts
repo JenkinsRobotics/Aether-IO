@@ -80,6 +80,24 @@ export const BUILT_IN: BoardDef[] = [
   symbolBoard("capacitor", "Capacitor", "Passive", "capacitor"),
   symbolBoard("led", "LED", "Passive", "led", ["A", "K"]),
   symbolBoard("diode", "Diode", "Passive", "diode", ["A", "K"]),
+
+  // System diagrams: process equipment and instruments (ISA-5.1), then flow nodes.
+  symbolBoard("pid-pump", "Pump", "Process (P&ID)", "pump", ["Suction", "Discharge"]),
+  symbolBoard("pid-valve", "Gate valve", "Process (P&ID)", "valve", ["In", "Out"]),
+  symbolBoard("pid-check", "Check valve", "Process (P&ID)", "check-valve", ["In", "Out"]),
+  symbolBoard("pid-control", "Control valve", "Process (P&ID)", "control-valve", ["In", "Out"]),
+  symbolBoard("pid-tank", "Tank / vessel", "Process (P&ID)", "tank"),
+  symbolBoard("pid-filter", "Filter", "Process (P&ID)", "filter", ["In", "Out"]),
+  symbolBoard("pid-hx", "Heat exchanger", "Process (P&ID)", "heat-exchanger", ["In", "Out"]),
+  symbolBoard("pid-fan", "Fan / blower", "Process (P&ID)", "fan", ["In", "Out"]),
+  symbolBoard("pid-compressor", "Compressor", "Process (P&ID)", "compressor", ["Suction", "Discharge"]),
+  symbolBoard("pid-instrument", "Instrument (field)", "Process (P&ID)", "instrument"),
+  symbolBoard("pid-instrument-panel", "Instrument (panel)", "Process (P&ID)", "instrument-panel"),
+  block("flow-source", "Source", "Flow", [], ["Out"], { width: 140 }),
+  block("flow-node", "Process node", "Flow", ["In"], ["Out"], { width: 150 }),
+  block("flow-split", "Split", "Flow", ["In"], ["Out A", "Out B"], { width: 140 }),
+  block("flow-merge", "Merge", "Flow", ["In A", "In B"], ["Out"], { width: 140 }),
+  block("flow-sink", "Sink", "Flow", ["In"], [], { width: 140 }),
 ];
 
 const KEY = "aether-io.boards.v1";

@@ -51,6 +51,24 @@ My boards are saved as "My boards.aetherio" in My files (Studio Drive when hoste
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
+**Tool bar.** IO uses Aether CAD's integrated ribbon (Aether UI `0.2.0-alpha.277`): the
+workspace selector sits in the ribbon, each workspace has its own tabs (Design/Output,
+Board/Exchange, Layout/Output), and the placement toggle switches between the floating bottom
+card and the docked full-width ribbon (remembered per browser). Undo and redo are in the
+header; view toggles (fit, wire numbers, flow animation, flow arrows, grid, PCB layer) are in
+the right-side tray.
+
+**System workspace (new).** The `system` section of the `.aetherio` document: P&ID, block
+and data-flow diagrams on an infinite canvas (no paper; the dot grid pans and zooms without
+end; Fit, SVG and PDF size to the drawing). Library: pump, gate/check/control valve, tank,
+filter, heat exchanger, fan, compressor, ISA instrument bubbles (field and panel, with
+loop-style tags such as PT-101), and flow nodes (source, process, split, merge, sink). Lines
+take ISA-5.1 types (process, electrical signal, pneumatic //, hydraulic L, data link o,
+mechanical) and a flow arrow; the tray can show arrows on every line and animate flow.
+Selecting a node shows four arrows; clicking one adds a copy beside it, wired from a free pin
+facing that way (Freeform-style). Examples: avatar data flow and a cooling-water P&ID.
+Routing still has no obstacle avoidance; a top/bottom pin is no longer entered from behind.
+
 **PCB workspace (new).** The `pcb` section of the `.aetherio` document. Opening it places
 the schematic's parts as footprints (generated from each board's KiCad footprint name —
 0402–1206 chips, SOD-123, pin headers/sockets, DIP, terminal blocks, 3/5 mm LEDs — or 0805

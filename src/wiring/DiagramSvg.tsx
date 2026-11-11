@@ -2,8 +2,8 @@
 // so what prints is exactly what is on screen (in the chosen theme).
 import { Fragment, type ReactNode } from "react";
 import {
-  SHEETS, STUB, TAGS, WIRE_COLORS, describePin, deviceShape, endpointOf, labelNet, nets, pinPoint, splitKey, viewOf, wireNumber,
-  type BoardDef, type Device, type Diagram, type PinType, type Shape, type SymbolKind, type Glyph,
+  SHEETS, STUB, TAGS, WIRE_COLORS, describePin, deviceShape, endpointOf, labelNet, nets, pinPoint, sheetBounds, splitKey, viewOf, wireNumber,
+  type BoardDef, type Device, type Diagram, type LineKind, type PinType, type Shape, type SymbolKind, type Glyph, type Wire,
 } from "./model";
 import { hops, labelPoint, routeAll, wirePath, type P } from "./route";
 
@@ -43,6 +43,10 @@ export interface DiagramView {
   tagFilter?: ReadonlySet<string> | null;
   showNumbers?: boolean;
   animate?: boolean;
+  /** Background grid (dots or lines, per theme). Default on. */
+  grid?: boolean;
+  /** Flow arrows on every line, not just the ones marked with an arrow. */
+  arrows?: boolean;
   interactive?: boolean;
   draft?: { from: P; to: P } | null;
 }
@@ -65,7 +69,8 @@ export function DiagramSvg({ diagram: d, theme: t, view = {}, width, height, chi
   /** No paper, grid or title block: for thumbnails and previews. */
   bare?: boolean; viewBox?: string;
 }) {
-  const sheet = SHEETS[d.sheet.size];
+  const sheet = sheetBounds(d);
+  const infinite = d.sheet.size === "infinite";
   const routes = routeAll(d);
   const hopMap = hops(routes);
   const netOf = nets(d);
@@ -84,17 +89,21 @@ export function DiagramSvg({ diagram: d, theme: t, view = {}, width, height, chi
 
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={width ?? sheet.w} height={height ?? sheet.h}
-      viewBox={viewBox ?? `0 0 ${sheet.w} ${sheet.h}`} fontFamily={FONT} style={{ display: "block", overflow: "visible" }}>
+      viewBox={viewBox ?? `${sheet.x} ${sheet.y} ${sheet.w} ${sheet.h}`} fontFamily={FONT}
+      // An infinite canvas starts wherever the drawing does; shift the box so sheet coordinates stay put.
+      style={{ display: "block", overflow: "visible", ...(infinite && !width ? { transform: `translate(${sheet.x}px, ${sheet.y}px)` } : {}) }}>
       <defs>
         <pattern id="io-dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill={t.gridColor} /></pattern>
         <pattern id="io-lines" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke={t.gridColor} strokeWidth="0.6" /></pattern>
         <marker id="io-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill={t.ink} /></marker>
       </defs>
-      {!bare && <>
+      {!bare && !infinite && <>
         <rect x={0} y={0} width={sheet.w} height={sheet.h} fill={t.sheet ?? t.bg} />
-        {t.grid !== "none" && <rect x={0} y={0} width={sheet.w} height={sheet.h} fill={`url(#io-${t.grid})`} />}
+        {t.grid !== "none" && view.grid !== false && <rect x={0} y={0} width={sheet.w} height={sheet.h} fill={`url(#io-${t.grid})`} />}
         <SheetFrame d={d} t={t} />
       </>}
+      {/* An exported infinite canvas still gets a background (the live canvas paints its own grid). */}
+      {!bare && infinite && !view.interactive && <rect x={sheet.x} y={sheet.y} width={sheet.w} height={sheet.h} fill={t.sheet ?? t.bg} />}
 
       {d.frames.map((f) => (
         <g key={f.id} data-frame={f.id}>
@@ -116,8 +125,10 @@ export function DiagramSvg({ diagram: d, theme: t, view = {}, width, height, chi
         return (
           <g key={r.id} opacity={dimWire(r.id) ? 0.14 : 1} data-wire={r.id}>
             {selected && <path d={path} fill="none" stroke={t.accent} strokeWidth={6} strokeOpacity={0.35} strokeLinecap="round" strokeLinejoin="round" />}
-            <path d={path} fill="none" stroke={color} strokeWidth={t.tagColors ? 2 : 1.4}
-              strokeDasharray={w.planned ? "2 4" : undefined} strokeLinecap="round" strokeLinejoin="round" />
+            <path d={path} fill="none" stroke={color} strokeWidth={lineWidth(t, w)}
+              strokeDasharray={w.planned ? "2 4" : LINE_DASH[w.line ?? ""]} strokeLinecap="round" strokeLinejoin="round" />
+            <LineMarks points={r.points} kind={w.line} color={color} bg={t.sheet ?? t.bg} />
+            {(w.arrow || view.arrows) && <FlowArrow points={r.points} color={color} size={w.line === "process" ? 7 : 5.5} />}
             {view.animate && !w.planned && <path className="io-wire-signal" d={path} fill="none" stroke={color} strokeWidth={t.tagColors ? 2.6 : 2} strokeDasharray="5 13" strokeLinecap="round" />}
             {t.tagColors && <>
               <circle cx={r.points[0].x} cy={r.points[0].y} r={3.2} fill={color} />
@@ -346,6 +357,43 @@ function BlockDevice({ v, b, t, shape: s, selected, interactive, connected }: { 
 }
 
 function SymbolDevice({ v, b, t, selected, interactive, connected }: { v: Device; b: BoardDef; t: Theme; selected: boolean; interactive?: boolean; connected: Set<string> }) {
+  const pinDots = b.pins.map((p) => {
+    const at = pinPoint(v, b, p.id)!;
+    const key = `${v.id}:${p.id}`;
+    return (
+      <g key={p.id}>
+        {t.tagColors && <circle cx={at.x} cy={at.y} r={3} fill={connected.has(key) ? t.ink : t.card} stroke={t.subtext} strokeWidth={connected.has(key) ? 0 : 1} />}
+        {interactive && <circle data-pin={key} cx={at.x} cy={at.y} r={8} fill="transparent" style={{ cursor: "crosshair" }}><title>{`${v.tag} ${p.label} — drag to connect`}</title></circle>}
+      </g>
+    );
+  });
+  if (b.symbol === "instrument" || b.symbol === "instrument-panel") {
+    // ISA bubble: function letters over the loop number; a line through it means panel-mounted.
+    const [letters, ...rest] = v.tag.split("-");
+    const cx = v.x + 20, cy = v.y + 20;
+    return (
+      <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
+        <circle cx={cx} cy={cy} r={19} fill={t.card} stroke={selected ? t.accent : t.ink} strokeWidth={selected ? 2.2 : 1.4} />
+        {b.symbol === "instrument-panel" && <line x1={v.x + 1} x2={v.x + 39} y1={cy} y2={cy} stroke={t.ink} strokeWidth={1.2} />}
+        <text x={cx} y={cy - 3} fontSize={10.5} fontWeight={700} textAnchor="middle" fill={t.text}>{letters}</text>
+        <text x={cx} y={cy + 11} fontSize={9} textAnchor="middle" fill={t.text}>{rest.join("-")}</text>
+        {(v.title || v.value) && <text x={cx} y={v.y + 54} fontSize={8.5} textAnchor="middle" fill={t.subtext}>{v.value || v.title}</text>}
+        {pinDots}
+      </g>
+    );
+  }
+  if (b.symbol === "tank") {
+    const { x, y } = v, w = b.width, h = b.height;
+    return (
+      <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
+        <path d={`M${x} ${y + 12}A${w / 2} 12 0 0 1 ${x + w} ${y + 12}V${y + h - 12}A${w / 2} 12 0 0 1 ${x} ${y + h - 12}Z`}
+          fill={t.card} stroke={selected ? t.accent : t.ink} strokeWidth={selected ? 2.2 : 1.4} />
+        <text x={x + w / 2} y={y + h / 2 - 2} fontSize={10} fontWeight={600} textAnchor="middle" fill={t.text}>{v.tag}</text>
+        <text x={x + w / 2} y={y + h / 2 + 11} fontSize={8.5} textAnchor="middle" fill={t.subtext}>{v.value || v.title || ""}</text>
+        {pinDots}
+      </g>
+    );
+  }
   if (b.symbol === "net-label" || b.symbol === "power") {
     const name = labelNet({ boards: { [b.id]: b } }, v) ?? "";
     const pin = pinPoint(v, b, b.pins[0].id)!;
@@ -412,6 +460,17 @@ export function SymbolGlyph({ kind, t }: { kind: SymbolKind; t: Theme }) {
     case "ground": return <path d="M20 0V16M8 16H32M12 22H28M16 28H24" />;
     case "terminal": return <><path d="M0 15H9M21 15H30" /><circle cx={15} cy={15} r={6} /><path d="M11 19L19 11" /></>;
     case "net-label": case "power": return null; // drawn with their net name in SymbolDevice
+    // Process equipment (80 × 40, process connections at the ends).
+    case "pump": return <>{leads(26, 54)}<circle cx={40} cy={20} r={14} /><path d="M40 6H54V12" /><path d="M34 13L48 20L34 27Z" fill={t.ink} stroke="none" /></>;
+    case "valve": return <>{leads(24, 56)}<path d="M24 9L56 31V9L24 31Z" /></>;
+    case "check-valve": return <>{leads(24, 56)}<path d="M24 9L56 31V9L24 31Z" /><path d="M24 31L56 9" /><path d="M34 22L44 22M41 19L44 22L41 25" /></>;
+    case "control-valve": return <>{leads(24, 56)}<path d="M24 14L56 36V14L24 36Z" transform="translate(0 -3)" /><path d="M40 22V6M29 6A11 9 0 0 1 51 6Z" /></>;
+    case "filter": return <>{leads(22, 58)}<path d="M40 2L58 20L40 38L22 20Z" /><path d="M40 4V36" strokeDasharray="3 2.5" /></>;
+    case "heat-exchanger": return <>{leads(26, 54)}<circle cx={40} cy={20} r={14} /><path d="M26 20L30 14L35 26L40 14L45 26L50 14L54 20" /></>;
+    case "fan": return <>{leads(26, 54)}<circle cx={40} cy={20} r={14} /><path d="M40 20Q36 9 40 6Q46 12 40 20Q51 19 52 26Q44 30 40 20Q34 29 28 26Q30 18 40 20" /></>;
+    case "compressor": return <>{leads(26, 54)}<circle cx={40} cy={20} r={14} /><path d="M29 11L51 15M29 29L51 25" /></>;
+    case "tank": return <path d="M0 0" />; // drawn at its own size in SymbolDevice
+    case "instrument": case "instrument-panel": return null; // bubble with its tag, drawn in SymbolDevice
     case "outlet": return <>{leads(22, 58)}<circle cx={40} cy={20} r={17} /><rect x={33} y={11} width={3} height={9} /><rect x={44} y={11} width={3} height={9} /><path d="M38 28a2 2 0 0 1 4 0v2h-4z" /></>;
   }
 }
@@ -438,3 +497,56 @@ export function categoryColor(category: string) {
   return CATEGORY_COLORS[h % CATEGORY_COLORS.length];
 }
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, Math.max(1, Math.floor(n) - 1)) + "…" : s);
+
+// ── ISA-5.1 line types and flow arrows ───────────────────────────────────────
+
+const LINE_DASH: Record<string, string | undefined> = { signal: "7 5", mechanical: "10 3 2 3" };
+function lineWidth(t: Theme, w: Wire) {
+  const base = t.tagColors ? 2 : 1.4;
+  return w.line === "process" ? base + 1.2 : w.line ? base * 0.85 : base;
+}
+
+/** Points every `step` units along an orthogonal route, with the direction of travel. */
+export function alongRoute(points: { x: number; y: number }[], step: number, start = step / 2) {
+  const out: { x: number; y: number; dx: number; dy: number }[] = [];
+  let next = start;
+  let walked = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!len) continue;
+    const dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
+    while (next <= walked + len) { const u = next - walked; out.push({ x: a.x + dx * u, y: a.y + dy * u, dx, dy }); next += step; }
+    walked += len;
+  }
+  return out;
+}
+
+/** Pneumatic //, hydraulic L and data-link o marks along the line. */
+function LineMarks({ points, kind, color, bg }: { points: { x: number; y: number }[]; kind?: LineKind; color: string; bg: string }) {
+  if (kind !== "pneumatic" && kind !== "hydraulic" && kind !== "data") return null;
+  const marks = alongRoute(points, kind === "data" ? 26 : 40, kind === "data" ? 18 : 26).slice(0, 200);
+  return (
+    <g stroke={color} strokeWidth={1.2} fill="none" strokeLinecap="round">
+      {marks.map((m, i) => {
+        // Normal to the line, for slashes and the L's foot.
+        const nx = -m.dy, ny = m.dx;
+        if (kind === "data") return <circle key={i} cx={m.x} cy={m.y} r={2.6} fill={bg} />;
+        if (kind === "hydraulic") return <path key={i} d={`M${m.x + nx * 5} ${m.y + ny * 5}L${m.x - nx * 5} ${m.y - ny * 5}L${m.x - nx * 5 + m.dx * 5} ${m.y - ny * 5 + m.dy * 5}`} />;
+        return <path key={i} d={[-2.5, 2.5].map((o) => `M${m.x + m.dx * o + nx * 5 + m.dx * 2.5} ${m.y + m.dy * o + ny * 5 + m.dy * 2.5}L${m.x + m.dx * o - nx * 5 - m.dx * 2.5} ${m.y + m.dy * o - ny * 5 - m.dy * 2.5}`).join("")} />;
+      })}
+    </g>
+  );
+}
+
+/** A filled arrowhead in the middle of the longest run, pointing toward the wire's `to` end. */
+function FlowArrow({ points, color, size }: { points: { x: number; y: number }[]; color: string; size: number }) {
+  let best = -1, at = 1;
+  for (let i = 1; i < points.length; i++) {
+    const len = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    if (len > best) { best = len; at = i; }
+  }
+  if (best < size * 2) return null;
+  const a = points[at - 1], b = points[at], dx = (b.x - a.x) / best, dy = (b.y - a.y) / best;
+  const cx = (a.x + b.x) / 2 + dx * size / 2, cy = (a.y + b.y) / 2 + dy * size / 2;
+  return <path d={`M${cx} ${cy}L${cx - dx * size * 1.6 - dy * size} ${cy - dy * size * 1.6 + dx * size}L${cx - dx * size * 1.6 + dy * size} ${cy - dy * size * 1.6 - dx * size}Z`} fill={color} />;
+}

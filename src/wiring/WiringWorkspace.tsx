@@ -14,7 +14,7 @@ import { BUILT_IN, boardFromDraft, draftFrom } from "./library";
 import { LIBRARY_FILE, useBoardLibrary } from "./boardLibrary";
 import {
   DEVICE_VIEWS, SHEETS, TAGS, WIRE_COLORS, addDevice, labelNet, applyBoard, deviceShape, layoutBoard, rowsFrom, splitKey, type DeviceView, billOfMaterials, check, describePin, emptyDiagram, removeItems, uid, wireList, wireNumber,
-  type BoardDef, type Diagram, type Glyph, type SheetSize,
+  LINE_KINDS, type BoardDef, type Diagram, type Glyph, type SheetSize, type Wire,
 } from "./model";
 import { exportSVG, exportWireList, printPDF, save } from "./export";
 
@@ -43,6 +43,8 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set());
   const [showNumbers, setShowNumbers] = useState(true);
   const [animate, setAnimate] = useState(false);
+  const [showGrid, setShowGrid] = useState(true);
+  const [arrows, setArrows] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
   const boardLibrary = useBoardLibrary(notice);
   const userBoards = boardLibrary.boards;
@@ -121,7 +123,9 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const viewTools: WiringTool[] = [
     { id: "wiring:fit", label: "Fit sheet", icon: "fit" },
     { id: "wiring:numbers", label: "Wire numbers", icon: "list-numbered", active: showNumbers },
-    { id: "wiring:animate", label: animate ? "Pause flow" : "Show flow", icon: animate ? "pause" : "play", active: animate },
+    { id: "wiring:animate", label: animate ? "Pause flow animation" : "Animate flow", icon: animate ? "pause" : "play", active: animate },
+    { id: "wiring:arrows", label: arrows ? "Hide flow arrows" : "Show flow arrows on every line", icon: "arrow-right", active: arrows },
+    { id: "wiring:grid", label: showGrid ? "Hide grid" : "Show grid", icon: "grid-dots", active: showGrid },
   ];
   const command = (id: string) => {
     switch (id) {
@@ -137,6 +141,8 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
       case "wiring:delete": remove(); return true;
       case "wiring:numbers": setShowNumbers((v) => !v); return true;
       case "wiring:animate": setAnimate((v) => !v); return true;
+      case "wiring:arrows": setArrows((v) => !v); return true;
+      case "wiring:grid": setShowGrid((v) => !v); return true;
       case "wiring:fit": setFitSignal((n) => n + 1); return true;
       case "wiring:pdf": printPDF(d, name); notice("Print opened. Choose Save as PDF to keep it as vector artwork."); return true;
       case "wiring:svg": exportSVG(d, name); return true;
@@ -148,7 +154,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const canvas = (
     <WiringCanvas diagram={d} theme={t} selected={selected} onSelect={setSelected} onChange={onChange} onDelete={remove}
       onDropBoard={(id, at) => { const b = boards.find((x) => x.id === id) ?? d.boards[id]; if (b) place(b, at); }}
-      onNotice={notice} showNumbers={showNumbers} animate={animate} tagFilter={tagFilter} onTagFilter={setTagFilter}
+      onNotice={notice} showNumbers={showNumbers} animate={animate} showGrid={showGrid} arrows={arrows} tagFilter={tagFilter} onTagFilter={setTagFilter}
       findings={warnings} fitSignal={fitSignal} />
   );
 
@@ -383,6 +389,11 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
           <FieldRow label="Gauge"><TextField aria-label="Gauge" placeholder="e.g. 18 AWG" value={wire.gauge ?? ""} onChange={(e) => set("wires", wire.id, { gauge: e.target.value || undefined })} /></FieldRow>
           <Checkbox label="Draw as reference (labelled break instead of a full run)" checked={!!wire.reference} onChange={(e) => set("wires", wire.id, { reference: e.target.checked || undefined })} />
           <Checkbox label="Planned — dotted until wired and verified" checked={!!wire.planned} onChange={(e) => set("wires", wire.id, { planned: e.target.checked || undefined })} />
+          <FieldRow label="Line type">
+            <SelectField aria-label="Line type" value={wire.line ?? ""} options={[{ value: "", label: "Wire" }, ...LINE_KINDS.map((k) => ({ value: k.id, label: k.label }))]}
+              onChange={(e) => set("wires", wire.id, { line: (e.target.value || undefined) as Wire["line"] })} />
+          </FieldRow>
+          <Checkbox label={`Flow arrow (${describePin(d, wire.from)} → ${describePin(d, wire.to)})`} checked={!!wire.arrow} onChange={(e) => set("wires", wire.id, { arrow: e.target.checked || undefined })} />
           {wire.mid !== undefined && <InspectorActions><Button onClick={() => set("wires", wire.id, { mid: undefined })}>Reset route</Button></InspectorActions>}
         </InspectorSection>
       </Inspector>
