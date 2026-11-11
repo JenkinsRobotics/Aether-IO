@@ -1,3 +1,4 @@
+import {isLocalDocument,isStudioHosted} from '@aether/session/home/runtime';
 import { SaveRecoveryPanel } from '@aether/session/SaveRecoveryPanel';
 import { IOHistoryPanel } from "./IOHistoryPanel";
 import { useContextCommands } from '@aether/ui';
@@ -69,7 +70,7 @@ function preference<T extends string>(
   }
 }
 export default function App() {
-  const applications = useStudioApplications();
+  const applications = useStudioApplications(isStudioHosted());
   const [creatingDocument,setCreatingDocument]=useState(false);
   const [projects, setProjects] = useState(readProjects),
     [project, setProject] = useState<Project | null>(null),
@@ -95,7 +96,7 @@ export default function App() {
     [saved, setSaved] = useState(true),
     [bottom, setBottom] = useState("signals");
   const [documentIdentity,setDocumentIdentity]=useState('initial');
-  const hosted=location.pathname.startsWith('/io/');
+  const hosted=isLocalDocument()||isStudioHosted();
   const persistence=useHostedDocument({app:'io',identity:documentIdentity,text:project?JSON.stringify(project):null,name:`${project?.name??'Untitled circuit'}.aetherio`,onLoad:(text,file)=>{
     const loaded=JSON.parse(text) as Project;
     if(!loaded.id||!Array.isArray(loaded.parts)||!Array.isArray(loaded.wires)||typeof loaded.code!=='string')throw new Error('This is not an Aether IO project.');
@@ -141,7 +142,7 @@ export default function App() {
   };
   const open = (p: Project) => { void (async()=>{
     if(hosted&&project)await persistence.flush();
-    const q=new URLSearchParams();if(p.hostDocumentID)q.set('document',p.hostDocumentID);
+    const q=new URLSearchParams();if(isLocalDocument())q.set('storage','local');q.set('editor','');if(p.hostDocumentID)q.set('document',p.hostDocumentID);
     window.history.replaceState(null,'',`${location.pathname}?${q}`);setDocumentIdentity(crypto.randomUUID());
     setProject(p);
     setHistory([]);
@@ -233,7 +234,7 @@ export default function App() {
     void (async () => {
       if (hosted) {
         await persistence.flush();
-        location.assign('/io/');
+        location.assign(new URL('./',location.href).href);
         return;
       }
       window.history.replaceState(null, '', location.pathname);
