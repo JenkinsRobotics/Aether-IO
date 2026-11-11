@@ -5,7 +5,8 @@ export type PinType = "power" | "ground" | "ac" | "io" | "network" | "signal";
 export type SymbolKind =
   | "resistor" | "capacitor" | "led" | "diode" | "fuse" | "breaker"
   | "no-contact" | "nc-contact" | "pb-no" | "pb-nc" | "coil" | "lamp"
-  | "motor" | "solenoid" | "thermistor" | "ground" | "terminal" | "outlet";
+  | "motor" | "solenoid" | "thermistor" | "ground" | "terminal" | "outlet"
+  | "net-label" | "power";
 export type Glyph = "relay" | "sensor" | "supply" | "stacklight" | "board";
 
 export interface PinDef {
@@ -18,7 +19,14 @@ export interface PinDef {
   type?: PinType;
   /** Nominal voltage, used by the mismatch check (e.g. "24V", "5V"). */
   voltage?: string;
+  /** Electrical direction for rule checks (KiCad's pin types). Unset pins are not checked. */
+  dir?: PinDir;
 }
+export type PinDir = "in" | "out" | "bidir" | "passive" | "power-in" | "power-out" | "nc";
+export const PIN_DIRS: { id: PinDir; label: string }[] = [
+  { id: "in", label: "Input" }, { id: "out", label: "Output" }, { id: "bidir", label: "Bidirectional" },
+  { id: "passive", label: "Passive" }, { id: "power-in", label: "Power in" }, { id: "power-out", label: "Power out" }, { id: "nc", label: "Not connected" },
+];
 export interface BoardDef {
   id: string;
   name: string;
@@ -43,6 +51,8 @@ export interface Device {
   title?: string;
   /** One-line footer on the card, e.g. "IP 192.168.1.1". */
   note?: string;
+  /** Component value for schematics and netlists, e.g. "10k", "100nF", "ESP32-WROOM-32". */
+  value?: string;
   /** How this device is drawn; falls back to the sheet's default view. */
   view?: DeviceView;
   x: number;
@@ -139,7 +149,7 @@ export function inferType(label: string): PinType | undefined {
 }
 
 /** One editable row of a board's IO list. An empty label is a spacer that keeps a header gap. */
-export interface PinRow { id: string; number?: string; label: string; side: Side; type?: PinType; voltage?: string }
+export interface PinRow { id: string; number?: string; label: string; side: Side; type?: PinType; voltage?: string; dir?: PinDir }
 
 /** Lay out a block board from its IO list: the box grows to fit however many pins it has. */
 export function layoutBoard(
@@ -156,7 +166,7 @@ export function layoutBoard(
     list.forEach((r, i) => {
       const label = r.label.trim();
       if (!label) return;
-      pins.push({ id: r.id, label, number: r.number?.trim() || undefined, side: r.side, offset: at(i), type: r.type ?? inferType(label), ...(r.voltage?.trim() ? { voltage: r.voltage.trim() } : {}) });
+      pins.push({ id: r.id, label, number: r.number?.trim() || undefined, side: r.side, offset: at(i), type: r.type ?? inferType(label), ...(r.voltage?.trim() ? { voltage: r.voltage.trim() } : {}), ...(r.dir ? { dir: r.dir } : {}) });
     });
   const slot = (i: number) => HEADER + 17 + i * PIN_PITCH;
   const across = (list: PinRow[]) => (i: number) => Math.round((width / (list.length + 1)) * (i + 1));
@@ -176,7 +186,7 @@ export function rowsFrom(board: BoardDef): PinRow[] {
         for (; next < index; next++) rows.push({ id: freshPinId(), label: "", side });
         next = index + 1;
       }
-      rows.push({ id: p.id, number: p.number, label: p.label, side, type: p.type === inferType(p.label) ? undefined : p.type, voltage: p.voltage });
+      rows.push({ id: p.id, number: p.number, label: p.label, side, type: p.type === inferType(p.label) ? undefined : p.type, voltage: p.voltage, dir: p.dir });
     }
   }
   return rows;
@@ -217,6 +227,11 @@ export function applyBoard(d: Diagram, board: BoardDef): Diagram {
 }
 
 export function symbolBoard(id: string, name: string, category: string, symbol: SymbolKind, labels: [string, string] = ["1", "2"]): BoardDef {
+  // Net label and power port: one pin; the device's title is the net name.
+  if (symbol === "net-label")
+    return { id, name, category, style: "symbol", symbol, width: 70, height: 20, pins: [{ id: "1", label: labels[0], side: "left", offset: 10, dir: "passive" }] };
+  if (symbol === "power")
+    return { id, name, category, style: "symbol", symbol, width: 40, height: 40, pins: [{ id: "1", label: labels[0], side: "bottom", offset: 20, type: inferType(labels[0]) ?? "power", dir: "power-out" }] };
   if (symbol === "ground")
     return { id, name, category, style: "symbol", symbol, width: 40, height: 40, pins: [{ id: "1", label: "GND", side: "top", offset: 20, type: "ground" }] };
   if (symbol === "terminal")
@@ -224,8 +239,8 @@ export function symbolBoard(id: string, name: string, category: string, symbol: 
   return {
     id, name, category, style: "symbol", symbol, width: 80, height: 40,
     pins: [
-      { id: "1", label: labels[0], side: "left", offset: 20, type: inferType(labels[0]) },
-      { id: "2", label: labels[1], side: "right", offset: 20, type: inferType(labels[1]) },
+      { id: "1", label: labels[0], side: "left", offset: 20, type: inferType(labels[0]), dir: "passive" },
+      { id: "2", label: labels[1], side: "right", offset: 20, type: inferType(labels[1]), dir: "passive" },
     ],
   };
 }
@@ -338,15 +353,48 @@ export function nets(d: Diagram) {
     parent.set(k, r);
     return r;
   };
-  for (const w of d.wires) parent.set(find(w.from), find(w.to));
+  const join = (a: string, b: string) => parent.set(find(a), find(b));
+  for (const w of d.wires) join(w.from, w.to);
+  // Net labels, power ports and ground symbols with the same name are one net, wired or not.
+  const labelled: string[] = [];
+  for (const v of d.devices) {
+    const name = labelNet(d, v);
+    const pin = d.boards[v.board]?.pins[0];
+    if (name && pin) { const k = pinKey(v.id, pin.id); join(k, `net:${name}`); labelled.push(k); }
+  }
   const ids = new Map<string, number>();
   const out = new Map<string, number>();
-  for (const w of d.wires) for (const k of [w.from, w.to]) {
+  for (const k of [...d.wires.flatMap((w) => [w.from, w.to]), ...labelled]) {
     const r = find(k);
     if (!ids.has(r)) ids.set(r, ids.size + 1);
     out.set(k, ids.get(r)!);
   }
   return out;
+}
+
+/** The net name a label-like device stands for (net label, power port, ground). */
+export function labelNet(d: Pick<Diagram, "boards">, v: Device): string | undefined {
+  const b = d.boards[v.board];
+  if (b?.style !== "symbol") return undefined;
+  if (b.symbol === "ground") return v.title?.trim() || "GND";
+  if (b.symbol === "net-label" || b.symbol === "power") return v.title?.trim() || b.pins[0]?.label;
+  return undefined;
+}
+
+/** Net number -> name: the first label on it, else KiCad-style "Net-(R1-Pad2)". */
+export function netNames(d: Diagram, net = nets(d)) {
+  const names = new Map<number, string>();
+  for (const v of d.devices) {
+    const name = labelNet(d, v), pin = d.boards[v.board]?.pins[0];
+    const n = pin && net.get(pinKey(v.id, pin.id));
+    if (name && n !== undefined && !names.has(n)) names.set(n, name);
+  }
+  for (const [k, n] of net) if (!names.has(n)) {
+    const { device, pin } = splitKey(k);
+    const v = d.devices.find((x) => x.id === device), p = v && d.boards[v.board]?.pins.find((x) => x.id === pin);
+    names.set(n, `Net-(${v?.tag ?? "?"}-${p?.number ?? p?.label ?? pin})`);
+  }
+  return names;
 }
 
 export function describePin(d: Diagram, key: string) {
@@ -361,12 +409,12 @@ export function describePin(d: Diagram, key: string) {
 export const wireNumber = (d: Diagram, id: string) => `W${d.wires.findIndex((w) => w.id === id) + 1}`;
 
 export function wireList(d: Diagram) {
-  const net = nets(d);
+  const net = nets(d), names = netNames(d, net);
   return d.wires.map((w) => ({
     number: wireNumber(d, w.id),
     from: describePin(d, w.from),
     to: describePin(d, w.to),
-    net: `N${net.get(w.from) ?? "?"}`,
+    net: names.get(net.get(w.from) ?? -1) ?? "?",
     tags: w.tags.join(" "),
     color: w.color ?? "",
     gauge: w.gauge ?? "",
@@ -408,12 +456,52 @@ export function check(d: Diagram): Finding[] {
     if (types.has("ac") && types.has("power")) out.push({ level: "warning", message: `AC mains joined to a DC pin: ${keys.map((k) => describePin(d, k)).join(" · ")}.`, items: keys.map((k) => splitKey(k).device) });
     if (types.has("power") && types.has("ground")) out.push({ level: "warning", message: `Supply joined to ground (short?): ${keys.map((k) => describePin(d, k)).join(" · ")}.`, items: keys.map((k) => splitKey(k).device) });
   }
+  out.push(...erc(d, net, members));
   const broken = d.wires.filter((w) => !endpointOf(d, w.from) || !endpointOf(d, w.to));
   if (broken.length) out.push({ level: "warning", message: `${broken.length} wire(s) point to a missing pin.`, items: broken.map((w) => w.id) });
   const used = new Set(net.keys());
   let open = 0;
   for (const v of d.devices) for (const p of d.boards[v.board]?.pins ?? []) if (!used.has(pinKey(v.id, p.id)) && p.type !== "io") open++;
   if (open) out.push({ level: "info", message: `${open} power, ground or bus pin(s) are not connected.`, items: [] });
+  return out;
+}
+
+/**
+ * Electrical rules, from pin directions (only pins with a direction are judged):
+ * two outputs fighting, inputs with no driver, power inputs with no supply, wired NC pins,
+ * unconnected power inputs, and net labels that join nothing.
+ */
+export function erc(d: Diagram, net = nets(d), members?: Map<number, string[]>): Finding[] {
+  const out: Finding[] = [];
+  const groups = members ?? (() => { const m = new Map<number, string[]>(); for (const [k, n] of net) m.set(n, [...(m.get(n) ?? []), k]); return m; })();
+  const names = netNames(d, net);
+  const isLabel = (k: string) => { const v = d.devices.find((x) => x.id === splitKey(k).device); return !!v && labelNet(d, v) !== undefined; };
+  const dirOf = (k: string) => endpointOf(d, k)?.pin.dir;
+  const symbolOf = (k: string) => d.boards[d.devices.find((v) => v.id === splitKey(k).device)?.board ?? ""]?.symbol;
+  const isNetLabel = (k: string) => symbolOf(k) === "net-label";
+  const where = (keys: string[]) => keys.map((k) => describePin(d, k)).join(" · ");
+  const owners = (keys: string[]) => [...new Set(keys.map((k) => splitKey(k).device))];
+  for (const [n, keys] of groups) {
+    const pins = keys.filter((k) => !isLabel(k));
+    const labels = keys.filter(isLabel);
+    const dirs = pins.map(dirOf);
+    const name = names.get(n) ?? `N${n}`;
+    const outs = pins.filter((k) => dirOf(k) === "out");
+    if (outs.length > 1) out.push({ level: "warning", message: `Outputs drive each other on ${name}: ${where(outs)}.`, items: owners(outs) });
+    const supplied = labels.some((k) => dirOf(k) === "power-out" || symbolOf(k) === "ground") || dirs.includes("power-out");
+    const powerIns = pins.filter((k) => dirOf(k) === "power-in");
+    if (powerIns.length && !supplied) out.push({ level: "warning", message: `Power input not supplied on ${name}: ${where(powerIns)}. Connect a supply or add a power port.`, items: owners(powerIns) });
+    const ins = pins.filter((k) => dirOf(k) === "in");
+    const driven = supplied || dirs.some((x) => x === "out" || x === "bidir" || x === "passive" || x === "power-out");
+    if (ins.length && !driven) out.push({ level: "warning", message: `Input not driven on ${name}: ${where(ins)}.`, items: owners(ins) });
+    const nc = pins.filter((k) => dirOf(k) === "nc");
+    if (nc.length) out.push({ level: "warning", message: `A not-connected pin is wired: ${where(nc)}.`, items: owners(nc) });
+    if (labels.length && !pins.length) out.push({ level: "warning", message: `Net ${name} has labels but no pins.`, items: owners(labels) });
+    else if (labels.length === 1 && pins.length === 1 && isNetLabel(labels[0]))
+      out.push({ level: "warning", message: `Net label ${name} joins nothing else (only ${where(pins)}).`, items: owners([...pins, ...labels]) });
+  }
+  for (const v of d.devices) for (const p of d.boards[v.board]?.pins ?? [])
+    if (p.dir === "power-in" && !net.has(pinKey(v.id, p.id))) out.push({ level: "warning", message: `Power input ${v.tag} ${p.number ?? ""} ${p.label} is not connected.`.replace(/\s+/g, " "), items: [v.id] });
   return out;
 }
 

@@ -1,7 +1,7 @@
 // Editable IO list. Each row is one pin; the board on the sheet re-lays itself out from it.
 import { useState } from "react";
 import { AetherIcon, Button } from "@aether/ui";
-import { TAGS, freshPinId, inferType, type PinRow, type PinType, type Side } from "./model";
+import { PIN_DIRS, TAGS, freshPinId, inferType, type PinDir, type PinRow, type PinType, type Side } from "./model";
 
 const SIDES: { id: Side; label: string }[] = [
   { id: "left", label: "Left" }, { id: "right", label: "Right" }, { id: "top", label: "Top" }, { id: "bottom", label: "Bottom" },
@@ -34,7 +34,7 @@ export function PinTable({ rows, onChange, compact = false, connected }: {
     <div className="io-pin-table" data-compact={compact || undefined}>
       <table>
         <thead>
-          <tr><th>#</th><th>Label</th><th>Side</th><th>Type</th>{!compact && <th>Volts</th>}<th aria-label="Row actions" /></tr>
+          <tr><th>#</th><th>Label</th><th>Side</th><th>Type</th>{!compact && <><th>Dir</th><th>Volts</th></>}<th aria-label="Row actions" /></tr>
         </thead>
         <tbody>
           {rows.map((r, i) => {
@@ -67,6 +67,12 @@ export function PinTable({ rows, onChange, compact = false, connected }: {
                     </select>
                   </span>
                 </td>
+                {!compact && <td>
+                  <select aria-label={`Pin ${i + 1} direction`} value={r.dir ?? ""} onChange={(e) => set(i, { dir: (e.target.value || undefined) as PinDir | undefined })}>
+                    <option value="">—</option>
+                    {PIN_DIRS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                </td>}
                 {!compact && <td><input aria-label={`Pin ${i + 1} voltage`} value={r.voltage ?? ""} placeholder="e.g. 5V" onChange={(e) => set(i, { voltage: e.target.value || undefined })} /></td>}
                 <td className="io-pin-actions">
                   {!compact && <>

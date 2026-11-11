@@ -14,7 +14,7 @@ edits one section. There is no separate part, library or PCB file type.
 |---|---|---|---|
 | Components | Boards/parts: IO list, views, footprint link, part data | `library` (reusable boards; "My boards.aetherio") + `diagram.boards` (copies used by a document) | **shipped** |
 | Wiring | System and panel wire diagrams, harness references | `diagram` | **shipped** |
-| Schematic | Component-level circuits, nets, buses, hierarchical sheets | `diagram` (more sheets) | planned (reuses the wiring engine) |
+| Schematic | Component-level circuits, nets, buses, hierarchical sheets | `schematic` | **shipped** (labels, power ports, ERC, netlists; buses and hierarchy planned) |
 | PCB | Board outline, stack-up, placement, routing, pours, DRC | `pcb` | planned |
 | Harness | Cables, connectors, lengths, manufacturing drawing | `diagram` / `harness` | planned |
 | Firmware | Pin map, code, upload | `code` | planned |
@@ -95,8 +95,9 @@ later. External tools (Freerouting, ngspice) are run through open files, never l
 1. **Shipped:** shared library — My boards is the `library` section of "My boards.aetherio" in
    My files (Studio Drive, or the local folder), part data and a KiCad footprint link per board,
    KiCad symbol library import/export (`.kicad_sym`). KiCad footprint import moves to step 3.
-2. Schematic workspace on the wiring engine: net labels, power ports, ERC; KiCad netlist and
-   SPICE export.
+2. **Shipped:** Schematic workspace on the wiring engine — net labels, power ports, values,
+   pin directions with ERC, KiCad netlist and SPICE export. Still open: buses, hierarchical
+   sheets, multi-unit parts, obstacle-avoiding routing.
 3. PCB workspace phases 1–4, with Gerber/Excellon/IPC-2581 out and a Gerber viewer.
 4. Harness and panel layout; WireViz and DXF.
 5. Live hardware flow and firmware pin maps.

@@ -37,6 +37,7 @@ import {
 import { Home } from "./Home";
 import { CircuitCanvas } from "./CircuitCanvas";
 import { useWiringWorkspace } from "./wiring/WiringWorkspace";
+import { newSchematic } from "./wiring/legacy";
 import {
   createProject,
   addPart,
@@ -112,11 +113,15 @@ export default function App() {
   }, []);
   const isCanvas = ["schematic", "pcb", "wiring"].includes(workspace);
   const part = project?.parts.find((p) => p.id === selected);
-  const wiringOn = workspace === "wiring";
+  // Schematic and Wiring are two sheets of the same document, drawn by one engine.
+  const wiringOn = workspace === "wiring" || workspace === "schematic";
+  const sheetKey = workspace === "schematic" ? "schematic" : "diagram";
   const wiring = useWiringWorkspace({
-    diagram: project?.diagram,
+    diagram: project?.[sheetKey],
+    blank: () => (sheetKey === "schematic" ? newSchematic(project ?? undefined) : undefined),
+    sheetKey: `${project?.id}:${sheetKey}`,
     name: project?.name ?? "Circuit",
-    onChange: (diagram) => project && change({ ...project, diagram }),
+    onChange: (diagram) => project && change({ ...project, [sheetKey]: diagram }),
     notice: setNotice,
     openWorkspace: (id) => { setWorkspace(id); setWireMode(false); setRunning(false); },
   });

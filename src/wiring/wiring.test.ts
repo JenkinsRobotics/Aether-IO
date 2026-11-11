@@ -132,6 +132,10 @@ test("KiCad symbols round-trip: names, numbers, sides, order and part data survi
   expect(shape(back)).toEqual(shape(esp));
   expect(back.part?.footprint).toBe("Module:ESP32-DevKitC");
   expect(back.pins.find((p) => p.label === "GND")?.type).toBe("ground");
+  const dirs = { ...esp, pins: esp.pins.map((p) => ({ ...p, dir: p.label === "EN" ? ("in" as const) : p.label === "3V3" ? ("power-out" as const) : undefined })) };
+  const [withDirs] = importKicadSymbols(exportKicadSymbols([dirs]), () => "x");
+  expect(withDirs.pins.find((p) => p.label === "EN")?.dir).toBe("in");
+  expect(withDirs.pins.find((p) => p.label === "3V3")?.dir).toBe("power-out");
 });
 test("KiCad import reads a hand-written library with units, gaps, hidden names and escapes", () => {
   const lib = `(kicad_symbol_lib (version 20231120) (generator "test")
@@ -148,4 +152,62 @@ test("KiCad import reads a hand-written library with units, gaps, hidden names a
   expect(left).toEqual([0, 2]); // the 5.08 mm gap stays a gap
   expect(b.pins.find((p) => p.number === "3")?.label).toBe("3");
   expect(b.pins.find((p) => p.number === "4")).toMatchObject({ side: "top", type: "power" });
+});
+
+import { kicadNetlist, spiceNetlist } from "./netlist";
+import { erc, netNames } from "./model";
+test("schematic: power ports and net labels join nets by name; netlists and ERC follow", () => {
+  const lib = Object.fromEntries(BUILT_IN.map((b) => [b.id, b]));
+  let d = emptyDiagram("letter");
+  d = addDevice(d, lib["power-5v"], 0, 0);
+  d = addDevice(d, lib.resistor, 100, 0);
+  d = addDevice(d, lib["net-label"], 300, 0);
+  d = addDevice(d, lib["net-label"], 400, 200);
+  d = addDevice(d, lib.led, 500, 200);
+  d = addDevice(d, lib.ground, 700, 200);
+  const [p5, r1, la, lb, d1, g] = d.devices;
+  d = { ...d, devices: d.devices.map((v) => v.id === la.id || v.id === lb.id ? { ...v, title: "SIG" } : v.id === r1.id ? { ...v, value: "330" } : v) };
+  d = connect(d, `${p5.id}:1`, `${r1.id}:1`);
+  d = connect(d, `${r1.id}:2`, `${la.id}:1`);
+  d = connect(d, `${lb.id}:1`, `${d1.id}:1`);
+  d = connect(d, `${d1.id}:2`, `${g.id}:1`);
+  const n = nets(d);
+  expect(n.get(`${r1.id}:2`)).toBe(n.get(`${d1.id}:1`)); // joined only by the SIG labels
+  const names = new Set(netNames(d).values());
+  expect(names).toEqual(new Set(["+5V", "SIG", "GND"]));
+  const kicad = kicadNetlist(d, "test.aetherio");
+  expect(kicad).toContain('(net (code "2") (name "SIG")');
+  expect(kicad).not.toContain('(ref "PE1")'); // grounds and ports are not components
+  const spice = spiceNetlist(d, "Test");
+  expect(spice).toMatch(/^R1 \+5V SIG 330$/m);
+  expect(spice).toMatch(/^D1 SIG 0 DGEN$/m);
+  expect(erc(d)).toEqual([]);
+});
+test("ERC flags fighting outputs, unsupplied power inputs and lonely net labels", () => {
+  const chip = layoutBoard({ id: "chip", name: "Chip", category: "T" }, [
+    { id: "o", label: "OUT", side: "right", dir: "out" }, { id: "v", label: "VCC", side: "left", dir: "power-in" },
+  ]);
+  let d = addDevice(emptyDiagram(), chip, 0, 0);
+  d = addDevice(d, chip, 0, 200);
+  d = addDevice(d, BUILT_IN.find((b) => b.id === "net-label")!, 400, 0);
+  const [a, b, l] = d.devices;
+  d = connect(d, `${a.id}:o`, `${b.id}:o`);
+  d = connect(d, `${a.id}:v`, `${l.id}:1`);
+  const messages = erc(d).map((f) => f.message).join("\n");
+  expect(messages).toMatch(/Outputs drive each other/);
+  expect(messages).toMatch(/Power input not supplied/);
+  expect(messages).toMatch(/joins nothing else/);
+  expect(messages).toMatch(/Power input A2 VCC is not connected/);
+});
+
+import { newSchematic } from "./legacy";
+import { createProject } from "../model";
+test("an old toy schematic converts into a real sheet with every wire on a real pin", () => {
+  const old = createProject("Starter");
+  const sheet = newSchematic(old);
+  expect(sheet.devices).toHaveLength(old.parts.length);
+  expect(sheet.wires).toHaveLength(old.wires.length);
+  for (const w of sheet.wires) { expect(endpointOf(sheet, w.from)).not.toBeNull(); expect(endpointOf(sheet, w.to)).not.toBeNull(); }
+  expect(sheet.sheet.deviceView).toBe("schematic");
+  expect(newSchematic(createProject("Blank", true)).devices).toHaveLength(0);
 });

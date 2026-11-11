@@ -2,7 +2,7 @@
 // so what prints is exactly what is on screen (in the chosen theme).
 import { Fragment, type ReactNode } from "react";
 import {
-  SHEETS, STUB, TAGS, WIRE_COLORS, describePin, deviceShape, endpointOf, nets, pinPoint, splitKey, viewOf, wireNumber,
+  SHEETS, STUB, TAGS, WIRE_COLORS, describePin, deviceShape, endpointOf, labelNet, nets, pinPoint, splitKey, viewOf, wireNumber,
   type BoardDef, type Device, type Diagram, type PinType, type Shape, type SymbolKind, type Glyph,
 } from "./model";
 import { hops, labelPoint, routeAll, wirePath, type P } from "./route";
@@ -274,7 +274,7 @@ function BlockDevice({ v, b, t, shape: s, selected, interactive, connected }: { 
     return (
       <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
         <text x={v.x + s.w / 2} y={v.y - 22} fontSize={11} textAnchor="middle" fill={t.text}>{v.tag}</text>
-        <text x={v.x + s.w / 2} y={v.y - 8} fontSize={11} textAnchor="middle" fill={t.text}>{clip(title, s.w / 6)}</text>
+        <text x={v.x + s.w / 2} y={v.y - 8} fontSize={11} textAnchor="middle" fill={t.text}>{clip(v.value || title, s.w / 6)}</text>
         <rect x={v.x} y={v.y} width={s.w} height={s.h} fill={t.tagColors ? t.card : t.sheet ? "#fffbe9" : t.card} stroke={selected ? t.accent : ink} strokeWidth={selected ? 2.2 : 1.4} />
         {pins.map(({ p, at, key }) => {
           const out = p.side === "left" ? -1 : p.side === "right" ? 1 : 0;
@@ -346,15 +346,34 @@ function BlockDevice({ v, b, t, shape: s, selected, interactive, connected }: { 
 }
 
 function SymbolDevice({ v, b, t, selected, interactive, connected }: { v: Device; b: BoardDef; t: Theme; selected: boolean; interactive?: boolean; connected: Set<string> }) {
+  if (b.symbol === "net-label" || b.symbol === "power") {
+    const name = labelNet({ boards: { [b.id]: b } }, v) ?? "";
+    const pin = pinPoint(v, b, b.pins[0].id)!;
+    const key = `${v.id}:${b.pins[0].id}`;
+    const w = Math.max(40, name.length * 6.6 + 18);
+    const stroke = selected ? t.accent : t.ink;
+    return (
+      <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
+        {b.symbol === "net-label"
+          ? <><path d={`M${v.x} ${v.y + 10}L${v.x + 8} ${v.y + 2}H${v.x + w}V${v.y + 18}H${v.x + 8}Z`} fill={t.card} stroke={stroke} strokeWidth={1.2} />
+              <text x={v.x + 12} y={v.y + 13.5} fontSize={10} fontWeight={600} fill={t.text}>{name}</text></>
+          : <><path d={`M${v.x + 20} ${v.y + 40}V${v.y + 16}M${v.x + 8} ${v.y + 16}H${v.x + 32}`} stroke={stroke} strokeWidth={1.6} fill="none" />
+              <text x={v.x + 20} y={v.y + 10} fontSize={10.5} fontWeight={700} textAnchor="middle" fill={t.text}>{name}</text></>}
+        <rect x={v.x - 2} y={v.y - 2} width={(b.symbol === "net-label" ? w : b.width) + 4} height={b.height + 4} fill="transparent" />
+        {t.tagColors && <circle cx={pin.x} cy={pin.y} r={3} fill={connected.has(key) ? t.ink : t.card} stroke={t.subtext} strokeWidth={1} />}
+        {interactive && <circle data-pin={key} cx={pin.x} cy={pin.y} r={8} fill="transparent" style={{ cursor: "crosshair" }}><title>{`${name} — drag to wire`}</title></circle>}
+      </g>
+    );
+  }
   return (
     <g data-device={v.id} style={interactive ? { cursor: "move" } : undefined}>
       <rect x={v.x - 2} y={v.y - 2} width={b.width + 4} height={b.height + 4} fill="transparent" stroke={selected ? t.accent : "none"} strokeDasharray="3 3" />
       <g transform={`translate(${v.x} ${v.y})`} fill="none" stroke={t.ink} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
         <SymbolGlyph kind={b.symbol ?? "terminal"} t={t} />
       </g>
-      <text x={v.x + b.width / 2} y={v.y - 5} fontSize={10} fontWeight={600} textAnchor="middle" fill={t.text}>{v.tag}</text>
-      {(v.title || b.symbol !== "ground") && b.symbol !== "terminal" &&
-        <text x={v.x + b.width / 2} y={v.y + b.height + 11} fontSize={8.5} textAnchor="middle" fill={t.subtext}>{v.title || b.name}</text>}
+      {b.symbol !== "ground" && <text x={v.x + b.width / 2} y={v.y - 5} fontSize={10} fontWeight={600} textAnchor="middle" fill={t.text}>{v.tag}</text>}
+      {b.symbol !== "terminal" &&
+        <text x={v.x + b.width / 2} y={v.y + b.height + 11} fontSize={8.5} textAnchor="middle" fill={t.subtext}>{v.value || (b.symbol === "ground" ? labelNet({ boards: { [b.id]: b } }, v) : v.title || b.name)}</text>}
       {b.pins.map((p) => {
         const at = pinPoint(v, b, p.id)!;
         const key = `${v.id}:${p.id}`;
@@ -392,6 +411,7 @@ export function SymbolGlyph({ kind, t }: { kind: SymbolKind; t: Theme }) {
     case "solenoid": return <>{leads(26, 54)}<rect x={26} y={8} width={28} height={24} /><path d="M26 32L54 8" /></>;
     case "ground": return <path d="M20 0V16M8 16H32M12 22H28M16 28H24" />;
     case "terminal": return <><path d="M0 15H9M21 15H30" /><circle cx={15} cy={15} r={6} /><path d="M11 19L19 11" /></>;
+    case "net-label": case "power": return null; // drawn with their net name in SymbolDevice
     case "outlet": return <>{leads(22, 58)}<circle cx={40} cy={20} r={17} /><rect x={33} y={11} width={3} height={9} /><rect x={44} y={11} width={3} height={9} /><path d="M38 28a2 2 0 0 1 4 0v2h-4z" /></>;
   }
 }

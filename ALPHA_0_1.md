@@ -51,6 +51,16 @@ My boards are saved as "My boards.aetherio" in My files (Studio Drive when hoste
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
+**Schematic workspace (new).** A schematic is its own sheet in the `.aetherio` document, drawn
+on the wiring engine on paper with schematic-view symbols. Net labels, power ports (+3V3, +5V,
++12V, +24V, VBAT) and ground join nets by name. Devices take a Value. Pins can carry a direction
+(input, output, bidirectional, passive, power in/out, not connected) for electrical rule checks:
+outputs driving each other, undriven inputs, unsupplied or unconnected power inputs, wired NC
+pins and labels that join nothing. Exports: KiCad netlist (.net; set footprints first) and a
+SPICE deck (.cir; passives map to R/C/D, boards become subcircuits you supply). Older files'
+toy schematics convert into a schematic sheet when first opened. Wires do not yet route around
+device bodies.
+
 **Components workspace (new).** Boards are designed in their own workspace: IO-list table,
 live previews of the four device views (block, compact, schematic, pinout) and board details.
 Editing a built-in board saves a copy to My boards. Devices choose a view or follow the sheet

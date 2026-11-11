@@ -8,29 +8,34 @@ import {
 import { WiringCanvas } from "./WiringCanvas";
 import { PinTable } from "./PinTable";
 import { exportKicadSymbols, importKicadSymbols } from "./kicad";
+import { kicadNetlist, spiceNetlist } from "./netlist";
 import { DiagramSvg, THEMES, categoryColor, theme as themeById } from "./DiagramSvg";
 import { BUILT_IN, boardFromDraft, draftFrom } from "./library";
 import { LIBRARY_FILE, useBoardLibrary } from "./boardLibrary";
 import {
-  DEVICE_VIEWS, SHEETS, TAGS, WIRE_COLORS, addDevice, applyBoard, deviceShape, layoutBoard, rowsFrom, splitKey, type DeviceView, billOfMaterials, check, describePin, emptyDiagram, removeItems, uid, wireList, wireNumber,
+  DEVICE_VIEWS, SHEETS, TAGS, WIRE_COLORS, addDevice, labelNet, applyBoard, deviceShape, layoutBoard, rowsFrom, splitKey, type DeviceView, billOfMaterials, check, describePin, emptyDiagram, removeItems, uid, wireList, wireNumber,
   type BoardDef, type Diagram, type Glyph, type SheetSize,
 } from "./model";
 import { exportSVG, exportWireList, printPDF, save } from "./export";
 
 export interface WiringTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
 
-export function useWiringWorkspace({ diagram, name, onChange, notice, openWorkspace }: {
+export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, notice, openWorkspace }: {
   diagram: Diagram | undefined; name: string; onChange: (d: Diagram) => void; notice: (text: string) => void;
+  /** The sheet to start from when the document has none yet (Schematic: paper, schematic view). */
+  blank?: () => Diagram | undefined;
+  /** Identifies the document and sheet, so a blank sheet is rebuilt when either changes. */
+  sheetKey?: string;
   /** Switch the app between the Components (board design) and Wiring workspaces. */
   openWorkspace: (id: "components" | "wiring") => void;
 }) {
   // Built-in boards follow the app's library (pin ids are stable), so fixes reach old documents.
   const d = useMemo(() => {
-    const base = diagram ?? emptyDiagram();
+    const base = diagram ?? blank?.() ?? emptyDiagram();
     const boards = { ...base.boards };
     for (const b of BUILT_IN) if (boards[b.id]) boards[b.id] = b;
     return { ...base, boards };
-  }, [diagram]);
+  }, [diagram, sheetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = themeById(d.sheet.theme ?? "grid");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set());
@@ -94,6 +99,9 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
       { id: "wiring:board", label: "New board", icon: "cpu" },
       { id: "wiring:frame", label: "Group box", icon: "rectangle-dashed" },
       { id: "wiring:note", label: "Text", icon: "text" },
+      { id: "wiring:netlabel", label: "Net label", icon: "tag" },
+      { id: "wiring:power", label: "Power", icon: "bolt" },
+      { id: "wiring:ground", label: "Ground", icon: "arrow-down" },
     ] },
     { id: "edit", label: "Edit", tools: [
       { id: "wiring:duplicate", label: "Duplicate", icon: "duplicate", disabled: !d.devices.some((v) => selected.has(v.id)) },
@@ -108,6 +116,8 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
       { id: "wiring:pdf", label: "Print / PDF", icon: "file-pdf" },
       { id: "wiring:svg", label: "Export SVG", icon: "file-vector" },
       { id: "wiring:csv", label: "Wire list CSV", icon: "file-spreadsheet" },
+      { id: "wiring:kicad-net", label: "KiCad netlist", icon: "file-code" },
+      { id: "wiring:spice", label: "SPICE netlist", icon: "pulse" },
     ] },
   ];
   const command = (id: string) => {
@@ -115,6 +125,11 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
       case "wiring:board": newBoard(); return true;
       case "wiring:frame": addFrame(); return true;
       case "wiring:note": addNote(); return true;
+      case "wiring:netlabel": place(BUILT_IN.find((b) => b.id === "net-label")!); return true;
+      case "wiring:power": place(BUILT_IN.find((b) => b.id === "power-5v")!); return true;
+      case "wiring:ground": place(BUILT_IN.find((b) => b.id === "ground")!); return true;
+      case "wiring:kicad-net": save(`${name}.net`, "application/x-kicad-netlist", kicadNetlist(d, `${name}.aetherio`)); notice("KiCad netlist saved. Set footprints on boards before importing it into Pcbnew."); return true;
+      case "wiring:spice": save(`${name}.cir`, "application/x-spice", spiceNetlist(d, name)); notice("SPICE netlist saved. Add models for subcircuits and an analysis line, then run it in ngspice."); return true;
       case "wiring:duplicate": duplicate(); return true;
       case "wiring:delete": remove(); return true;
       case "wiring:numbers": setShowNumbers((v) => !v); return true;
@@ -324,7 +339,12 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
       <Inspector>
         <InspectorSection title={`${device.tag} · ${b?.name ?? "Missing board"}`}>
           <FieldRow label="Designator"><TextField aria-label="Designator" value={device.tag} onChange={(e) => set("devices", device.id, { tag: e.target.value })} /></FieldRow>
-          <FieldRow label="Title"><TextField aria-label="Title" placeholder={b?.name} value={device.title ?? ""} onChange={(e) => set("devices", device.id, { title: e.target.value || undefined })} /></FieldRow>
+          {b && labelNet(d, device) !== undefined
+            ? <FieldRow label="Net name"><TextField aria-label="Net name" placeholder={labelNet(d, { ...device, title: undefined })} value={device.title ?? ""} onChange={(e) => set("devices", device.id, { title: e.target.value || undefined })} /></FieldRow>
+            : <>
+              <FieldRow label="Title"><TextField aria-label="Title" placeholder={b?.name} value={device.title ?? ""} onChange={(e) => set("devices", device.id, { title: e.target.value || undefined })} /></FieldRow>
+              <FieldRow label="Value"><TextField aria-label="Value" placeholder={b?.style === "symbol" ? "e.g. 10k, 100nF" : b?.partNumber ?? "e.g. part number"} value={device.value ?? ""} onChange={(e) => set("devices", device.id, { value: e.target.value || undefined })} /></FieldRow>
+            </>}
           <FieldRow label="Note"><TextField aria-label="Note" placeholder="Shown under the device" value={device.note ?? ""} onChange={(e) => set("devices", device.id, { note: e.target.value || undefined })} /></FieldRow>
         </InspectorSection>
         {b && b.style === "block" && <InspectorSection title="View">

@@ -63,6 +63,13 @@ export const BUILT_IN: BoardDef[] = [
   symbolBoard("terminal", "Terminal", "Power", "terminal"),
   symbolBoard("ground", "Ground", "Power", "ground"),
 
+  // Schematic: net labels and power ports join nets by name, wired or not.
+  symbolBoard("net-label", "Net label", "Schematic", "net-label", ["NET", ""]),
+  symbolBoard("power-3v3", "+3V3", "Schematic", "power", ["+3V3", ""]),
+  symbolBoard("power-5v", "+5V", "Schematic", "power", ["+5V", ""]),
+  symbolBoard("power-12v", "+12V", "Schematic", "power", ["+12V", ""]),
+  symbolBoard("power-24v", "+24V", "Schematic", "power", ["+24V", ""]),
+  symbolBoard("power-vbat", "VBAT", "Schematic", "power", ["VBAT", ""]),
   // Symbols
   symbolBoard("pb-no", "Push button NO", "Switches", "pb-no"),
   symbolBoard("pb-nc", "Push button NC", "Switches", "pb-nc"),

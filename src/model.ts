@@ -35,6 +35,8 @@ export interface Project {
   code: string;
   /** Wiring workspace document: boards, devices and live wires. */
   diagram?: Diagram;
+  /** Schematic section: component-level sheet on the same engine as the wiring diagram. */
+  schematic?: Diagram;
   /** Component library section: reusable boards (e.g. "My boards.aetherio"). */
   library?: BoardDef[];
 }

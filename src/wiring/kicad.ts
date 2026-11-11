@@ -1,7 +1,12 @@
 // KiCad 6+ symbol libraries (.kicad_sym, s-expressions) <-> Aether boards.
 // Pins keep their numbers, names, sides and header gaps; KiCad's 2.54 mm grid maps to one pin slot.
-import { inferType, layoutBoard, type BoardDef, type PinRow, type Side, HEADER, PIN_PITCH } from "./model";
+import { inferType, layoutBoard, type BoardDef, type PinDir, type PinRow, type Side, HEADER, PIN_PITCH } from "./model";
 
+const KICAD_DIR: Record<string, PinDir> = {
+  input: "in", output: "out", bidirectional: "bidir", tri_state: "bidir", passive: "passive",
+  power_in: "power-in", power_out: "power-out", open_collector: "out", open_emitter: "out", no_connect: "nc",
+};
+const DIR_KICAD: Record<PinDir, string> = { in: "input", out: "output", bidir: "bidirectional", passive: "passive", "power-in": "power_in", "power-out": "power_out", nc: "no_connect" };
 type S = string | S[];
 const GRID = 2.54;
 
@@ -88,7 +93,7 @@ export function importKicadSymbols(text: string, idFor: (name: string) => string
     // KiCad allows stacked pins with one number; keep ids unique.
     while (seen.has(id)) id += "_";
     seen.add(id);
-    return { id, number: p.number, label: p.label, side, type: power ? (ground ? "ground" : "power") : undefined };
+    return { id, number: p.number, label: p.label, side, type: power ? (ground ? "ground" : "power") : undefined, dir: KICAD_DIR[p.electrical] };
   }
 }
 const q = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
@@ -101,7 +106,7 @@ export function exportKicadSymbols(boards: BoardDef[]): string {
     const slots = Math.max(1, ...b.pins.filter((p) => p.side === "left" || p.side === "right").map((p) => Math.round((p.offset - HEADER - 17) / PIN_PITCH) + 1));
     const top = Math.ceil((slots + 1) / 2) * GRID, bottom = top - (slots + 1) * GRID;
     const pins = b.pins.map((p) => {
-      const kind = p.type === "power" || p.type === "ground" ? "power_in" : p.type ? "bidirectional" : "passive";
+      const kind = p.dir ? DIR_KICAD[p.dir] : p.type === "power" || p.type === "ground" ? "power_in" : p.type ? "bidirectional" : "passive";
       let at: [number, number, number];
       if (p.side === "left" || p.side === "right") {
         const y = top - (Math.round((p.offset - HEADER - 17) / PIN_PITCH) + 1) * GRID;
