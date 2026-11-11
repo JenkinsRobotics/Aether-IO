@@ -53,7 +53,7 @@ My boards are saved as "My boards.aetherio" in My files (Studio Drive when hoste
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
-**Tool bar.** IO uses Aether CAD's integrated ribbon (Aether UI `0.2.0-alpha.277`): the
+**Tool bar.** IO uses Aether CAD's integrated ribbon (Aether UI `0.2.0-alpha.278`, which also ships the shared FreeformCanvas): the
 workspace selector sits in the ribbon, each workspace has its own tabs (Design/Output,
 Board/Exchange, Layout/Output), and the placement toggle switches between the floating bottom
 card and the docked full-width ribbon (remembered per browser). Undo and redo are in the
