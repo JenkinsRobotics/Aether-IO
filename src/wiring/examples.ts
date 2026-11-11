@@ -174,8 +174,8 @@ function servoRig(): Diagram {
   return d;
 }
 
-export const EXAMPLES: { id: string; name: string; description: string; make: () => Diagram }[] = [
-  { id: "training-panel", name: "RBC pallet training panel", description: "Recreated from RWD training print: robot controller, WAGO EtherNet/IP IO, sensors, switches, relays, stack light and 120 VAC supply.", make: trainingPanel },
-  { id: "tactile-sensor", name: "Tactile sensor (Arduino Nano)", description: "Recreated from the Jenkins Robotics JRTSWD1 print: NeoPixel ring, OLED, FSR, thermistor and Hall sensor.", make: tactileSensor },
-  { id: "servo-rig", name: "ESP32 head servo rig", description: "ESP32 driving a PCA9685 and six servos on a 5 V rail, in the node-grid look.", make: servoRig },
+export const EXAMPLES: { id: string; name: string; tagline: string; description: string; make: () => Diagram }[] = [
+  { id: "training-panel", name: "RBC pallet training panel", tagline: "Wire diagram example · WAGO IO panel", description: "Recreated from RWD training print: robot controller, WAGO EtherNet/IP IO, sensors, switches, relays, stack light and 120 VAC supply.", make: trainingPanel },
+  { id: "tactile-sensor", name: "Tactile sensor (Arduino Nano)", tagline: "Wire diagram example · sensors", description: "Recreated from the Jenkins Robotics JRTSWD1 print: NeoPixel ring, OLED, FSR, thermistor and Hall sensor.", make: tactileSensor },
+  { id: "servo-rig", name: "ESP32 head servo rig", tagline: "Wire diagram example · servos", description: "ESP32 driving a PCA9685 and six servos on a 5 V rail, in the node-grid look.", make: servoRig },
 ];

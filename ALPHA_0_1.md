@@ -51,6 +51,12 @@ My boards are stored per browser until Drive-backed libraries arrive. Three buil
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
+**Components workspace (new).** Boards are designed in their own workspace: IO-list table,
+live previews of the four device views (block, compact, schematic, pinout) and board details.
+Editing a built-in board saves a copy to My boards. Devices choose a view or follow the sheet
+default. PCB layout, KiCad/Eagle import and fabrication outputs are planned, not shipped; see
+`docs/PCB_AND_OPEN_FORMATS_PLAN.md`.
+
 Includes the shared application home and early circuit/wiring editor. The interface does not provide validated circuit simulation, firmware execution, PCB routing checks or manufacturing exports. The built-in examples are authoring samples, not verified electrical designs.
 
 Third-party components and artwork retain their individual licenses and
