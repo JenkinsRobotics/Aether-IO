@@ -1,7 +1,7 @@
 // Design rule checks: copper clearance between nets, copper off the board, unrouted nets,
 // tracks thinner than the rule, and overlapping footprints.
 import type { Diagram } from "../wiring/model";
-import { partBody, placedPads, ratsnest, type Pcb, type PlacedPad } from "./model";
+import { partBody, placedPads, ratsnest, zoneOutline, type Pcb, type PlacedPad } from "./model";
 
 export interface Violation { level: "error" | "warning"; message: string; at?: [number, number]; items: string[] }
 type Seg = { a: [number, number]; b: [number, number]; r: number; net?: string; layer: string; id: string };
@@ -64,6 +64,23 @@ export function drc(pcb: Pcb, s: Diagram): Violation[] {
     if (body && (body.x < 0 || body.y < 0 || body.x + body.w > w || body.y + body.h > h)) out.push({ level: "warning", message: `${part.ref} is not fully on the board.`, at: [part.x, part.y], items: [part.id] });
   }
   for (const t of pcb.tracks) if (t.width < track - 1e-6) out.push({ level: "warning", message: `A ${t.net ?? ""} track is ${t.width} mm, thinner than the ${track} mm rule.`, items: [t.id] });
+  // Pours: each needs a net, and two nets' pours on one layer must not overlap.
+  const zones = (pcb.zones ?? []).map((z) => {
+    const o = zoneOutline(pcb, z), xs = o.map((p) => p[0]), ys = o.map((p) => p[1]);
+    return { z, empty: !o.length, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  });
+  for (const { z, empty } of zones) {
+    if (!z.net) out.push({ level: "warning", message: `A pour on ${z.layer} has no net, so it connects nothing.`, items: [z.id] });
+    else if (!pads.some((p) => p.net === z.net)) out.push({ level: "warning", message: `The ${z.net} pour has no ${z.net} pads on the board.`, items: [z.id] });
+    if (empty) out.push({ level: "warning", message: `A pour on ${z.layer} lies outside the board.`, items: [z.id] });
+  }
+  // ponytail: bounding-box overlap; exact for rectangles, conservative for other shapes.
+  for (let i = 0; i < zones.length; i++) for (let j = i + 1; j < zones.length; j++) {
+    const a = zones[i], b = zones[j];
+    if (a.z.layer !== b.z.layer || a.z.net === b.z.net || a.empty || b.empty) continue;
+    if (a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1)
+      out.push({ level: "error", message: `The ${a.z.net ?? "no-net"} and ${b.z.net ?? "no-net"} pours overlap on ${a.z.layer}.`, at: [(Math.max(a.x0, b.x0) + Math.min(a.x1, b.x1)) / 2, (Math.max(a.y0, b.y0) + Math.min(a.y1, b.y1)) / 2], items: [a.z.id, b.z.id] });
+  }
   const unrouted = ratsnest(pcb, pads);
   if (unrouted.length) out.push({ level: "warning", message: `${unrouted.length} connection${unrouted.length === 1 ? "" : "s"} still unrouted (${[...new Set(unrouted.map((u) => u.net))].slice(0, 6).join(", ")}${unrouted.length > 6 ? "…" : ""}).`, items: [] });
   return out;

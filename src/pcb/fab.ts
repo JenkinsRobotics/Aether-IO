@@ -1,7 +1,9 @@
 // Fabrication outputs: Gerber X2 (RS-274X with attributes) per layer, Excellon drill,
 // pick-and-place and BOM CSV, packed in one zip the way board houses expect.
 import type { Diagram } from "../wiring/model";
-import { boardDevices, partBody, placedPads, type Pcb, type PlacedPad } from "./model";
+import { boardDevices, boardOutline, partBody, placedPads, type Pcb, type PlacedPad } from "./model";
+import { zoneFill, type Knockout } from "./pour";
+import { silkItems, silkWidth, textStrokes } from "./silk";
 
 const MASK = 0.05; // solder-mask expansion per side
 const n6 = (mm: number) => String(Math.round(mm * 1e6)); // 4.6 format, leading zeros omitted
@@ -23,6 +25,17 @@ class Gerber {
     this.body.push(`${this.xy(p.ax, p.ay)}D03*`);
   }
   flash(x: number, y: number, dia: number) { this.ap(`C,${d4(dia)}`); this.body.push(`${this.xy(x, y)}D03*`); }
+  /** Switch between dark (adds copper) and clear (removes what earlier objects drew) polarity. */
+  polarity(dark: boolean) { this.body.push(dark ? "%LPD*%" : "%LPC*%"); }
+  region(points: [number, number][]) {
+    if (points.length < 3) return;
+    this.body.push("G36*", ...points.map(([x, y], i) => `${this.xy(x, y)}${i ? "D01" : "D02"}*`), "G37*");
+  }
+  knockout(k: Knockout) {
+    if (k.kind === "pad") this.pad(k.pad, k.grow);
+    else if (k.kind === "path") this.path(k.points, k.width);
+    else this.flash(k.x, k.y, k.d);
+  }
   path(points: [number, number][], width: number) {
     if (points.length < 2) return;
     this.ap(`C,${d4(width)}`);
@@ -37,25 +50,22 @@ class Gerber {
   }
 }
 
-/** Board outline with rounded corners as short segments (arc-free for maximum compatibility). */
-function outline(pcb: Pcb): [number, number][] {
-  const { w, h, radius: r } = pcb.board;
-  if (r <= 0) return [[0, 0], [w, 0], [w, h], [0, h], [0, 0]];
-  const pts: [number, number][] = [];
-  const corner = (cx: number, cy: number, from: number) => {
-    for (let i = 0; i <= 8; i++) { const a = ((from + i * 90 / 8) * Math.PI) / 180; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
-  };
-  corner(w - r, r, 270); corner(w - r, h - r, 0); corner(r, h - r, 90); corner(r, r, 180);
-  pts.push(pts[0]);
-  return pts;
-}
-
 export function fabFiles(pcb: Pcb, s: Diagram, name: string): Record<string, string> {
   const pads = placedPads(pcb, s);
   const h = pcb.board.h;
   const fcu = new Gerber("Copper,L1,Top", h), bcu = new Gerber("Copper,L2,Bot", h);
   const fmask = new Gerber("Soldermask,Top", h), bmask = new Gerber("Soldermask,Bot", h);
-  const fsilk = new Gerber("Legend,Top", h), edge = new Gerber("Profile,NP", h);
+  const fsilk = new Gerber("Legend,Top", h), bsilk = new Gerber("Legend,Bot", h), edge = new Gerber("Profile,NP", h);
+  // Pours go first; everything after is drawn dark on top of them.
+  for (const z of pcb.zones ?? []) {
+    const g = z.layer === "F.Cu" ? fcu : bcu, f = zoneFill(pcb, pads, z);
+    if (!f.outline.length) continue;
+    g.region(f.outline);
+    g.polarity(false); f.knockouts.forEach((k) => g.knockout(k));
+    g.polarity(true); f.spokes.forEach((sp) => g.path(sp.points, sp.width));
+    g.polarity(false); f.knockouts.filter((k) => !k.mine).forEach((k) => g.knockout(k));
+    g.polarity(true);
+  }
   for (const p of pads) {
     fcu.pad(p); fmask.pad(p, MASK);
     if (p.tht) { bcu.pad(p); bmask.pad(p, MASK); }
@@ -66,7 +76,8 @@ export function fabFiles(pcb: Pcb, s: Diagram, name: string): Record<string, str
     const b = partBody(s, part);
     if (b) fsilk.path([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]], 0.15);
   }
-  edge.path(outline(pcb), 0.1);
+  for (const t of silkItems(pcb, s)) for (const st of textStrokes(t)) (t.layer === "F.SilkS" ? fsilk : bsilk).path(st, silkWidth(t.size));
+  edge.path(boardOutline(pcb), 0.1);
 
   // Excellon: plated holes from THT pads and vias, one tool per diameter.
   const holes = [...pads.filter((p) => p.drill).map((p) => ({ x: p.ax, y: p.ay, d: p.drill! })), ...pcb.vias.map((v) => ({ x: v.x, y: v.y, d: v.drill }))];
@@ -95,7 +106,7 @@ export function fabFiles(pcb: Pcb, s: Diagram, name: string): Record<string, str
   return {
     [`${base}-F_Cu.gtl`]: fcu.toString(), [`${base}-B_Cu.gbl`]: bcu.toString(),
     [`${base}-F_Mask.gts`]: fmask.toString(), [`${base}-B_Mask.gbs`]: bmask.toString(),
-    [`${base}-F_Silkscreen.gto`]: fsilk.toString(), [`${base}-Edge_Cuts.gm1`]: edge.toString(),
+    [`${base}-F_Silkscreen.gto`]: fsilk.toString(), [`${base}-B_Silkscreen.gbo`]: bsilk.toString(), [`${base}-Edge_Cuts.gm1`]: edge.toString(),
     [`${base}.drl`]: drl, [`${base}-pos.csv`]: pos, [`${base}-bom.csv`]: bom,
   };
 }

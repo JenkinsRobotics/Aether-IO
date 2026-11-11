@@ -57,10 +57,15 @@ the schematic's parts as footprints (generated from each board's KiCad footprint
 passives and header columns that follow a board's pinout). Rectangular two-layer board with
 rounded corners; drag and rotate footprints on a 0.635 mm grid; ratsnest from schematic nets;
 manual routing on top or bottom copper with 0/45/90° bends and vias (V); live DRC for copper
-clearance, board edge, track width, overlapping pads and unrouted nets. "Fabrication files"
-saves one zip: Gerber X2 (top/bottom copper, mask, top silkscreen outline, edge cuts),
-Excellon drill, pick-and-place and BOM CSV. Not yet: copper pours, autorouting, push-and-shove,
-bottom-side parts, silkscreen text, custom outlines, KiCad .kicad_pcb exchange; the Gerbers are
+clearance, board edge, track width, overlapping pads and unrouted nets. Copper pours (drag a
+rectangle or click to flood the board) fill one net, clear other nets' copper, give same-net
+through-hole pads thermal reliefs, join same-net pads in the ratsnest, and give vias dropped in
+them their net for stitching; DRC flags overlapping pours of different nets. Silkscreen prints
+footprint outlines, reference designators and free text (top, or mirrored on the bottom) in a
+vector stroke font. "Fabrication files" saves one zip: Gerber X2 (top/bottom copper with pours,
+mask, top/bottom silkscreen, edge cuts), Excellon drill, pick-and-place and BOM CSV. Not yet:
+pour island removal, autorouting, push-and-shove, bottom-side parts, custom outlines, KiCad
+.kicad_pcb exchange; the Gerbers are
 structurally tested but have not been through a fab house's checker — review them in a Gerber
 viewer before ordering.
 

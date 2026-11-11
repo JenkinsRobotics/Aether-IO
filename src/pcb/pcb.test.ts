@@ -3,7 +3,9 @@ import { BUILT_IN } from "../wiring/library";
 import { addDevice, connect, emptyDiagram, type Diagram } from "../wiring/model";
 import { drc } from "./drc";
 import { fabFiles, zip } from "./fab";
-import { footprintFor, footprintFromName, newPcb, placedPads, ratsnest, syncFromSchematic } from "./model";
+import { footprintFor, footprintFromName, newPcb, placedPads, ratsnest, syncFromSchematic, zoneNetAt, zoneOutline } from "./model";
+import { zoneFill } from "./pour";
+import { silkItems, textStrokes } from "./silk";
 
 const lib = Object.fromEntries(BUILT_IN.map((b) => [b.id, b]));
 function schematic(): Diagram {
@@ -94,4 +96,59 @@ test("fabrication zip holds valid-looking Gerber X2, Excellon and CSVs, and unzi
   expect(view.getUint32(end, true)).toBe(0x06054b50);
   expect(view.getUint16(end + 10, true)).toBe(names.length);
   expect(view.getUint32(end + 16, true)).toBe(at); // central directory starts right after the data
+});
+
+test("a pour joins its net's pads, clears other nets, relieves through-hole pads and stitches vias", () => {
+  let s = schematic();
+  s = addDevice(s, { ...lib.resistor, part: { footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical" } }, 0, 200);
+  const hdr = s.devices.at(-1)!, g = s.devices.find((v) => v.board === "ground")!;
+  s = connect(s, `${hdr.id}:1`, `${g.id}:1`);
+  let { pcb } = syncFromSchematic(newPcb(), s);
+  pcb = { ...pcb, parts: pcb.parts.map((p, i) => ({ ...p, x: 20 + i * 12, y: 20 })) };
+  const gndPads = () => placedPads(pcb, s).filter((p) => p.net === "GND");
+  expect(gndPads()).toHaveLength(2); // LED cathode (SMD) and header pin 1 (THT)
+  expect(ratsnest(pcb, placedPads(pcb, s)).some((r) => r.net === "GND")).toBe(true);
+  pcb = { ...pcb, zones: [{ id: "z", net: "GND", layer: "F.Cu", points: [[0, 0], [80, 0], [80, 60], [0, 60]] }] };
+  const pads = placedPads(pcb, s);
+  expect(ratsnest(pcb, pads).some((r) => r.net === "GND")).toBe(false);
+  // Clipped inside the rounded board, held back by the clearance.
+  const o = zoneOutline(pcb, pcb.zones![0]);
+  expect(Math.min(...o.map((p) => p[0]))).toBeCloseTo(0.2);
+  expect(Math.max(...o.map((p) => p[1]))).toBeCloseTo(59.8);
+  const f = zoneFill(pcb, pads, pcb.zones![0]);
+  expect(f.knockouts.filter((k) => k.kind === "pad" && !k.mine).length).toBe(pads.filter((p) => p.net !== "GND").length);
+  expect(f.knockouts.filter((k) => k.mine)).toHaveLength(1); // the THT GND pad, relieved
+  expect(f.spokes).toHaveLength(4);
+  expect(zoneNetAt(pcb, 5, 5)).toBe("GND");
+  expect(zoneNetAt(pcb, -5, 5)).toBeUndefined();
+  expect(drc(pcb, s).filter((v) => /pour/.test(v.message))).toEqual([]);
+  const two = { ...pcb, zones: [...pcb.zones!, { id: "y", net: "+5V", layer: "F.Cu" as const, points: [[10, 10], [30, 10], [30, 30], [10, 30]] as [number, number][] }] };
+  expect(drc(two, s).map((v) => v.message)).toContain("The GND and +5V pours overlap on F.Cu.");
+});
+
+test("silkscreen text: stroke font, centred, mirrored on the bottom, designators above parts", () => {
+  const t = { text: "He", x: 10, y: 10, size: 6, rot: 0 as const, layer: "F.SilkS" as const };
+  const top = textStrokes(t), xs = top.flat().map((p) => p[0]);
+  expect(top).toHaveLength(5); // H three strokes, E two; lowercase prints as capitals
+  expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(10);
+  const bottom = textStrokes({ ...t, layer: "B.SilkS" });
+  expect(bottom[0][0][0]).toBeCloseTo(20 - top[0][0][0]);
+  const s = schematic();
+  const { pcb } = syncFromSchematic(newPcb(), s);
+  expect(silkItems(pcb, s).map((x) => x.text)).toEqual(["R1", "D1"]);
+  expect(silkItems({ ...pcb, showRefs: false, texts: [{ id: "a", ...t }] }, s).map((x) => x.text)).toEqual(["He"]);
+});
+
+test("fab output pours with regions and clear polarity, and prints both silkscreens", () => {
+  const s = schematic();
+  let { pcb } = syncFromSchematic(newPcb(), s);
+  pcb = { ...pcb, parts: pcb.parts.map((p, i) => ({ ...p, x: 20 + i * 10, y: 20 })), zones: [{ id: "z", net: "GND", layer: "B.Cu", points: [[0, 0], [80, 0], [80, 60], [0, 60]] }],
+    texts: [{ id: "a", text: "REV A", x: 40, y: 50, size: 1.5, layer: "B.SilkS", rot: 0 }] };
+  const files = fabFiles(pcb, s, "Pour");
+  const bot = files["Pour-B_Cu.gbl"];
+  expect(bot).toMatch(/G36\*[\s\S]*G37\*/);
+  expect(bot.indexOf("%LPC*%")).toBeGreaterThan(bot.indexOf("G37*"));
+  expect(bot.trim().split("\n").filter((l) => /^%LP/.test(l)).at(-1)).toBe("%LPD*%");
+  expect(files["Pour-B_Silkscreen.gbo"]).toMatch(/D01\*/);
+  expect(files["Pour-F_Silkscreen.gto"].match(/D02\*/g)!.length).toBeGreaterThan(4); // outlines plus R1, D1 strokes
 });

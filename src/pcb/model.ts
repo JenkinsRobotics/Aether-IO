@@ -10,6 +10,10 @@ export interface PcbPart { id: string; ref: string; x: number; y: number; rot: 0
 export interface Track { id: string; net?: string; layer: CopperLayer; width: number; points: [number, number][] }
 export interface Via { id: string; net?: string; x: number; y: number; size: number; drill: number }
 export interface Rules { track: number; clearance: number; viaSize: number; viaDrill: number }
+/** Copper pour: a polygon flooded with one net, kept clear of other nets' copper. */
+export interface Zone { id: string; net?: string; layer: CopperLayer; points: [number, number][]; clearance?: number; thermals?: boolean }
+export type SilkLayer = "F.SilkS" | "B.SilkS";
+export interface SilkText { id: string; text: string; x: number; y: number; size: number; layer: SilkLayer; rot: 0 | 90 | 180 | 270 }
 export interface Pcb {
   version: 1;
   board: { w: number; h: number; radius: number };
@@ -17,6 +21,10 @@ export interface Pcb {
   parts: PcbPart[];
   tracks: Track[];
   vias: Via[];
+  zones?: Zone[];
+  texts?: SilkText[];
+  /** Print reference designators on the top silkscreen (default on). */
+  showRefs?: boolean;
 }
 
 export const GRID = 0.635;
@@ -165,6 +173,63 @@ export function partBody(s: Diagram, part: PcbPart) {
   return { x: part.x + x, y: part.y + y, w: Math.abs(corners[1][0] - corners[0][0]), h: Math.abs(corners[1][1] - corners[0][1]), footprint: f, value: v!.value ?? b.partNumber ?? b.name };
 }
 
+// ── Board outline and pours ──────────────────────────────────────────────────
+
+/** Board outline (rounded corners as short segments), optionally inset; closed, clockwise in y-down. */
+export function boardOutline(pcb: Pcb, inset = 0): [number, number][] {
+  const w = pcb.board.w - 2 * inset, h = pcb.board.h - 2 * inset, r = Math.max(0, pcb.board.radius - inset), o = inset;
+  if (r <= 0) return [[o, o], [o + w, o], [o + w, o + h], [o, o + h], [o, o]];
+  const pts: [number, number][] = [];
+  const corner = (cx: number, cy: number, from: number) => {
+    for (let i = 0; i <= 8; i++) { const a = ((from + i * 90 / 8) * Math.PI) / 180; pts.push([o + cx + r * Math.cos(a), o + cy + r * Math.sin(a)]); }
+  };
+  corner(w - r, r, 270); corner(w - r, h - r, 0); corner(r, h - r, 90); corner(r, r, 180);
+  pts.push(pts[0]);
+  return pts;
+}
+
+/** Sutherland–Hodgman: clip a polygon to a convex one (the board outline is convex). */
+function clip(subject: [number, number][], by: [number, number][]): [number, number][] {
+  const side = (a: [number, number], b: [number, number], p: [number, number]) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const ring = by.slice(0, -1);
+  const sign = Math.sign(ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) || 1;
+  const last = subject.at(-1)!;
+  let out = subject.length > 1 && subject[0][0] === last[0] && subject[0][1] === last[1] ? subject.slice(0, -1) : subject;
+  for (let i = 0; i < ring.length && out.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], input = out;
+    out = [];
+    for (let j = 0; j < input.length; j++) {
+      const p = input[j], q = input[(j + 1) % input.length];
+      const pin = side(a, b, p) * sign >= 0, qin = side(a, b, q) * sign >= 0;
+      if (pin) out.push(p);
+      if (pin !== qin) {
+        const dx = q[0] - p[0], dy = q[1] - p[1], ex = b[0] - a[0], ey = b[1] - a[1];
+        const t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / (dx * ey - dy * ex);
+        out.push([p[0] + t * dx, p[1] + t * dy]);
+      }
+    }
+  }
+  return out.length ? [...out, out[0]] : [];
+}
+
+/** The area a pour may fill: its polygon clipped to the board, held back from the edge. */
+export function zoneOutline(pcb: Pcb, z: Zone) {
+  return clip(z.points, boardOutline(pcb, Math.max(z.clearance ?? 0, pcb.rules.clearance)));
+}
+export function pointInPolygon(x: number, y: number, poly: [number, number][]) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** The net of the pour under a point (top layer first), for stitching vias. */
+export function zoneNetAt(pcb: Pcb, x: number, y: number) {
+  const zs = [...(pcb.zones ?? [])].sort((a, b) => (a.layer === b.layer ? 0 : a.layer === "F.Cu" ? -1 : 1));
+  return zs.find((z) => z.net && pointInPolygon(x, y, zoneOutline(pcb, z)))?.net;
+}
+
 // ── Connectivity and ratsnest ────────────────────────────────────────────────
 
 const inside = (x: number, y: number, p: PlacedPad) => Math.abs(x - p.ax) <= p.aw / 2 + 1e-6 && Math.abs(y - p.ay) <= p.ah / 2 + 1e-6;
@@ -188,6 +253,15 @@ export function copperClusters(pcb: Pcb, pads: PlacedPad[]) {
       pcb.tracks.forEach((o) => { if (o.id !== t.id && o.layer === t.layer) o.points.forEach((q, j) => { if (near(pt, q)) join(me, `t:${o.id}:${j}`); }); });
     });
   });
+  // A pour joins the same-net copper inside it.
+  // ponytail: islands the knockouts cut off still count as joined; flood-fill the pour if that bites.
+  for (const z of pcb.zones ?? []) {
+    if (!z.net) continue;
+    const poly = zoneOutline(pcb, z), me = `z:${z.id}`, inZone = (x: number, y: number) => pointInPolygon(x, y, poly);
+    pads.forEach((p, k) => { if (p.net === z.net && padOn(p, z.layer) && inZone(p.ax, p.ay)) join(me, `p:${k}`); });
+    pcb.tracks.forEach((t) => { if (t.net === z.net && t.layer === z.layer) t.points.forEach((pt, i) => { if (inZone(...pt)) join(me, `t:${t.id}:${i}`); }); });
+    pcb.vias.forEach((v) => { if (v.net === z.net && inZone(v.x, v.y)) join(me, `v:${v.id}`); });
+  }
   // Pads of one footprint that share a number (e.g. two GND pins) are not joined: only copper joins.
   return pads.map((_, k) => find(`p:${k}`));
 }

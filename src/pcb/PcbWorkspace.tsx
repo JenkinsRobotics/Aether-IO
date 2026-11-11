@@ -1,18 +1,20 @@
 // PCB workspace: everything it contributes to the standard IO shell.
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AetherIcon, Button, FieldRow, Inspector, InspectorActions, InspectorSection, NumberField, SegmentedControl, TreePanel, type AetherIconName } from "@aether/ui";
+import { AetherIcon, Button, Checkbox, FieldRow, Inspector, InspectorActions, InspectorSection, NumberField, SegmentedControl, SelectField, TextField, TreePanel, type AetherIconName } from "@aether/ui";
 import type { Diagram } from "../wiring/model";
 import { drc, type Violation } from "./drc";
 import { fabFiles, zip } from "./fab";
 import {
-  GRID, newPcb, partBody, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic,
-  type CopperLayer, type Pcb, type PlacedPad, type Track,
+  GRID, newPcb, partBody, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic, zoneNetAt,
+  type CopperLayer, type Pcb, type PlacedPad, type SilkText, type Track, type Zone,
 } from "./model";
+import { zoneFill, type Knockout } from "./pour";
+import { silkItems, silkWidth, textStrokes } from "./silk";
 
 const PX = 10; // svg units per mm before zoom
 const COLORS = { bg: "#0c1118", board: "#0f2a20", edge: "#e2cf5a", fcu: "#d64545", bcu: "#4a86d6", pad: "#c9a646", silk: "#e9e6cf", via: "#b9bec6", rats: "#e8eef6", drc: "#ff4d6d", select: "#5ab0ff" };
 
-type Mode = "select" | "route" | "via";
+type Mode = "select" | "route" | "via" | "pour" | "text";
 interface Route { net?: string; layer: CopperLayer; points: [number, number][]; vias: { x: number; y: number }[]; cursor?: [number, number] }
 
 export interface PcbTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
@@ -30,6 +32,9 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
   const rats = useMemo(() => ratsnest(pcb, pads), [pcb, pads]);
   const violations = useMemo(() => drc(pcb, schematic), [pcb, schematic]);
   const errors = violations.filter((v) => v.level === "error");
+  const nets = [...new Set(pads.map((p) => p.net).filter(Boolean) as string[])].sort();
+  const zones = pcb.zones ?? [], texts = pcb.texts ?? [];
+  const zone = zones.find((z) => z.id === selected), text = texts.find((t) => t.id === selected);
 
   const sync = () => {
     const r = syncFromSchematic(pcb, schematic);
@@ -42,11 +47,13 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
 
   const rotateSelected = () => {
     if (!selected) return;
-    onChange({ ...pcb, parts: pcb.parts.map((p) => (p.id === selected ? { ...p, rot: ((p.rot + 90) % 360) as Pcb["parts"][number]["rot"] } : p)) });
+    const turn = <T extends { id: string; rot: 0 | 90 | 180 | 270 }>(p: T) => (p.id === selected ? { ...p, rot: ((p.rot + 90) % 360) as T["rot"] } : p);
+    onChange({ ...pcb, parts: pcb.parts.map(turn), texts: pcb.texts?.map(turn) });
   };
   const removeSelected = () => {
     if (!selected) return;
-    onChange({ ...pcb, tracks: pcb.tracks.filter((t) => t.id !== selected), vias: pcb.vias.filter((v) => v.id !== selected) });
+    onChange({ ...pcb, tracks: pcb.tracks.filter((t) => t.id !== selected), vias: pcb.vias.filter((v) => v.id !== selected),
+      zones: pcb.zones?.filter((z) => z.id !== selected), texts: pcb.texts?.filter((t) => t.id !== selected) });
     setSelected(null);
   };
   const exportFab = () => {
@@ -55,7 +62,7 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
     const a = document.createElement("a");
     a.href = url; a.download = `${name.replace(/[^A-Za-z0-9_-]+/g, "_")}-fab.zip`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notice(errors.length ? `Fabrication files saved, but DRC reports ${errors.length} error${errors.length === 1 ? "" : "s"}. Fix them before ordering.` : `Fabrication files saved: Gerber X2 (6 layers), Excellon drill, pick-and-place and BOM.`);
+    notice(errors.length ? `Fabrication files saved, but DRC reports ${errors.length} error${errors.length === 1 ? "" : "s"}. Fix them before ordering.` : `Fabrication files saved: Gerber X2 (7 layers), Excellon drill, pick-and-place and BOM.`);
   };
 
   const tools: { id: string; label: string; tools: PcbTool[] }[] = [
@@ -65,7 +72,9 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       { id: "pcb:route", label: "Route", icon: "spline", active: mode === "route" },
       { id: "pcb:via", label: "Via", icon: "dot-circle", active: mode === "via" },
       { id: "pcb:layer", label: layer === "F.Cu" ? "Top layer" : "Bottom layer", icon: "stack", active: layer === "B.Cu" },
-      { id: "pcb:rotate", label: "Rotate", icon: "rotate", disabled: !pcb.parts.some((p) => p.id === selected) },
+      { id: "pcb:pour", label: "Pour", icon: "rectangle-inset", active: mode === "pour" },
+      { id: "pcb:text", label: "Text", icon: "text", active: mode === "text" },
+      { id: "pcb:rotate", label: "Rotate", icon: "rotate", disabled: !pcb.parts.some((p) => p.id === selected) && !text },
       { id: "pcb:delete", label: "Delete", icon: "delete", disabled: !selected || pcb.parts.some((p) => p.id === selected) },
     ] },
     { id: "out", label: "Output", tools: [{ id: "pcb:fab", label: "Fabrication files", icon: "package" }] },
@@ -77,6 +86,8 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       case "pcb:select": setMode("select"); return true;
       case "pcb:route": setMode("route"); notice("Click a pad to start a track, click to add bends, click a pad to finish. V adds a via and changes layer; Esc ends."); return true;
       case "pcb:via": setMode("via"); return true;
+      case "pcb:pour": setMode("pour"); notice(`Drag a rectangle to pour copper on the ${layer === "F.Cu" ? "top" : "bottom"} layer, or click once to flood the whole board.`); return true;
+      case "pcb:text": setMode("text"); notice("Click where the silkscreen text goes, then type it in Properties."); return true;
       case "pcb:layer": setLayer((l) => (l === "F.Cu" ? "B.Cu" : "F.Cu")); return true;
       case "pcb:rotate": rotateSelected(); return true;
       case "pcb:delete": removeSelected(); return true;
@@ -85,31 +96,78 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
     return false;
   };
 
-  const canvas = <PcbCanvas pcb={pcb} schematic={schematic} pads={pads} rats={rats} violations={errors} mode={mode} layer={layer}
-    selected={selected} onSelect={setSelected} onChange={onChange} onLayer={setLayer} onRotate={rotateSelected} onDelete={removeSelected} fitSignal={fit} />;
+  const addZone = (a: [number, number], b: [number, number]) => {
+    const whole = Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 1;
+    const [x0, x1] = whole ? [0, pcb.board.w] : [snapMM(Math.min(a[0], b[0])), snapMM(Math.max(a[0], b[0]))];
+    const [y0, y1] = whole ? [0, pcb.board.h] : [snapMM(Math.min(a[1], b[1])), snapMM(Math.max(a[1], b[1]))];
+    const z: Zone = { id: pcbId("z"), net: nets.includes("GND") ? "GND" : nets[0], layer, points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
+    onChange({ ...pcb, zones: [...zones, z] });
+    setSelected(z.id); setMode("select");
+  };
+  const addText = (at: [number, number]) => {
+    const t: SilkText = { id: pcbId("s"), text: "TEXT", x: snapMM(at[0]), y: snapMM(at[1]), size: 1.5, layer: layer === "F.Cu" ? "F.SilkS" : "B.SilkS", rot: 0 };
+    onChange({ ...pcb, texts: [...texts, t] });
+    setSelected(t.id); setMode("select");
+  };
 
-  const nets = [...new Set(pads.map((p) => p.net).filter(Boolean) as string[])].sort();
+  const canvas = <PcbCanvas pcb={pcb} schematic={schematic} pads={pads} rats={rats} violations={errors} mode={mode} layer={layer}
+    selected={selected} onSelect={setSelected} onChange={onChange} onLayer={setLayer} onRotate={rotateSelected} onDelete={removeSelected} fitSignal={fit}
+    onPour={addZone} onText={addText} />;
+
   const objects = (
     <TreePanel title="Objects" ariaLabel="Board objects"
       nodes={[
         { id: "parts", label: `Footprints (${pcb.parts.length})`, icon: <AetherIcon name="cpu" />, children: pcb.parts.map((p) => ({ id: p.id, label: `${p.ref} · ${partBody(schematic, p)?.footprint.name.split(":").pop() ?? "?"}`, icon: <AetherIcon name="hardware" /> })) },
         { id: "nets", label: `Nets (${nets.length})`, icon: <AetherIcon name="link" />, children: nets.map((n) => ({ id: `net:${n}`, label: n, icon: <AetherIcon name="link" /> })) },
         { id: "tracks", label: `Tracks (${pcb.tracks.length}) · vias (${pcb.vias.length})`, icon: <AetherIcon name="spline" />, children: pcb.tracks.map((t) => ({ id: t.id, label: `${t.layer} · ${t.net ?? "no net"} · ${t.width} mm`, icon: <AetherIcon name="spline" /> })) },
+        { id: "zones", label: `Pours (${zones.length})`, icon: <AetherIcon name="rectangle-inset" />, children: zones.map((z) => ({ id: z.id, label: `${z.net ?? "no net"} · ${z.layer}`, icon: <AetherIcon name="rectangle-inset" /> })) },
+        { id: "texts", label: `Silkscreen text (${texts.length})`, icon: <AetherIcon name="text" />, children: texts.map((t) => ({ id: t.id, label: `${t.text} · ${t.layer === "F.SilkS" ? "top" : "bottom"}`, icon: <AetherIcon name="text" /> })) },
       ]}
       selectedIDs={new Set(selected ? [selected] : [])}
-      onSelect={(ids) => setSelected(ids.find((i) => !["parts", "nets", "tracks"].includes(i) && !i.startsWith("net:")) ?? null)}
+      onSelect={(ids) => setSelected(ids.find((i) => !["parts", "nets", "tracks", "zones", "texts"].includes(i) && !i.startsWith("net:")) ?? null)}
       secondary={<div className="io-tree-summary"><span>{rats.length} unrouted</span><span>{errors.length} DRC errors</span></div>}
     />
   );
 
   const set = (patch: Partial<Pcb>) => onChange({ ...pcb, ...patch });
+  const setZone = (patch: Partial<Zone>) => set({ zones: zones.map((z) => (z.id === selected ? { ...z, ...patch } : z)) });
+  const setText = (patch: Partial<SilkText>) => set({ texts: texts.map((t) => (t.id === selected ? { ...t, ...patch } : t)) });
   const properties = (
     <Inspector>
+      {zone && (
+        <InspectorSection title="Copper pour">
+          <FieldRow label="Net">
+            <SelectField aria-label="Pour net" value={zone.net ?? ""} options={[{ value: "", label: "No net" }, ...nets.map((n) => ({ value: n, label: n }))]}
+              onChange={(e) => setZone({ net: e.target.value || undefined })} />
+          </FieldRow>
+          <SegmentedControl ariaLabel="Pour layer" value={zone.layer} options={[{ id: "F.Cu", label: "Top (F.Cu)" }, { id: "B.Cu", label: "Bottom (B.Cu)" }]} onChange={(id) => setZone({ layer: id as CopperLayer })} />
+          <FieldRow label="Clearance"><NumberField aria-label="Pour clearance" value={zone.clearance ?? pcb.rules.clearance} min={pcb.rules.clearance} max={3} step={0.05} unit="mm" onValueChange={(v) => v && setZone({ clearance: v })} /></FieldRow>
+          <Checkbox label="Thermal reliefs on through-hole pads" checked={zone.thermals !== false} onChange={(e) => setZone({ thermals: e.target.checked })} />
+          <p className="io-wiring-help">Fills its area with {zone.net ?? "no net"}, keeping other nets' copper {zone.clearance ?? pcb.rules.clearance} mm away. Same-net SMD pads join solidly; vias you drop in the pour take its net (stitching).</p>
+          <InspectorActions>
+            <Button onClick={() => setZone({ points: [[0, 0], [pcb.board.w, 0], [pcb.board.w, pcb.board.h], [0, pcb.board.h]] })}><AetherIcon name="fit" /> Fill whole board</Button>
+            <Button onClick={removeSelected}><AetherIcon name="delete" /> Delete pour</Button>
+          </InspectorActions>
+        </InspectorSection>
+      )}
+      {text && (
+        <InspectorSection title="Silkscreen text">
+          <FieldRow label="Text"><TextField aria-label="Silkscreen text" value={text.text} onChange={(e) => setText({ text: e.target.value })} /></FieldRow>
+          <FieldRow label="Height"><NumberField aria-label="Text height" value={text.size} min={0.8} max={20} step={0.1} unit="mm" onValueChange={(v) => v && setText({ size: v })} /></FieldRow>
+          <SegmentedControl ariaLabel="Text side" value={text.layer} options={[{ id: "F.SilkS", label: "Top" }, { id: "B.SilkS", label: "Bottom (mirrored)" }]} onChange={(id) => setText({ layer: id as SilkText["layer"] })} />
+          <p className="io-wiring-help">Drag it on the board; R rotates. Prints in a vector stroke font ({silkWidth(text.size).toFixed(2)} mm lines), capitals only.</p>
+          <InspectorActions><Button onClick={removeSelected}><AetherIcon name="delete" /> Delete text</Button></InspectorActions>
+        </InspectorSection>
+      )}
       <InspectorSection title="Board">
         <FieldRow label="Width"><NumberField aria-label="Board width" value={pcb.board.w} min={5} max={500} step={1} unit="mm" onValueChange={(v) => v && set({ board: { ...pcb.board, w: v } })} /></FieldRow>
         <FieldRow label="Height"><NumberField aria-label="Board height" value={pcb.board.h} min={5} max={500} step={1} unit="mm" onValueChange={(v) => v && set({ board: { ...pcb.board, h: v } })} /></FieldRow>
         <FieldRow label="Corner radius"><NumberField aria-label="Corner radius" value={pcb.board.radius} min={0} max={20} step={0.5} unit="mm" onValueChange={(v) => v != null && set({ board: { ...pcb.board, radius: v } })} /></FieldRow>
         <p className="io-wiring-help">Two copper layers (top and bottom), 1.6 mm FR-4 assumed. Outline import from Aether CAD is planned.</p>
+      </InspectorSection>
+      <InspectorSection title="Silkscreen">
+        <Checkbox label="Print reference designators" checked={pcb.showRefs !== false} onChange={(e) => set({ showRefs: e.target.checked })} />
+        <p className="io-wiring-help">Footprint outlines and designators print on the top silkscreen. Add your own text, logos-as-text or revision marks with Text.</p>
       </InspectorSection>
       <InspectorSection title="Design rules">
         <FieldRow label="Track width"><NumberField aria-label="Track width" value={pcb.rules.track} min={0.1} max={5} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, track: v } })} /></FieldRow>
@@ -161,13 +219,47 @@ function constrain(from: [number, number], to: [number, number]): [number, numbe
   return diag ? [from[0] + Math.sign(dx) * snapMM(step), from[1] + Math.sign(dy) * snapMM(step)] : [from[0] + snapMM(len * Math.cos(angle)), from[1] + snapMM(len * Math.sin(angle))];
 }
 
-function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, selected, onSelect, onChange, onLayer, onRotate, onDelete, fitSignal }: {
+function KnockoutShape({ k }: { k: Knockout }) {
+  if (k.kind === "circle") return <circle cx={k.x} cy={k.y} r={k.d / 2} fill="black" />;
+  if (k.kind === "path") return <polyline points={k.points.map((p) => p.join(",")).join(" ")} fill="none" stroke="black" strokeWidth={k.width} />;
+  const p = k.pad, w = p.aw + 2 * k.grow, h = p.ah + 2 * k.grow;
+  return p.shape === "circle" ? <circle cx={p.ax} cy={p.ay} r={w / 2} fill="black" />
+    : <rect x={p.ax - w / 2} y={p.ay - h / 2} width={w} height={h} rx={p.shape === "oval" ? Math.min(w, h) / 2 : 0} fill="black" />;
+}
+
+/** A pour drawn exactly as the Gerber will be: fill, knockouts, spokes, other nets cleared again. */
+function PourShape({ z, pcb, pads, ext, color, selected }: { z: Zone; pcb: Pcb; pads: PlacedPad[]; ext: { x: number; y: number; w: number; h: number }; color: string; selected: boolean }) {
+  const f = zoneFill(pcb, pads, z);
+  if (!f.outline.length) return null;
+  const pts = f.outline.map((p) => p.join(",")).join(" ");
+  const mask = (id: string, ks: Knockout[]) => (
+    <mask id={id} maskUnits="userSpaceOnUse" x={ext.x} y={ext.y} width={ext.w} height={ext.h}>
+      <rect x={ext.x} y={ext.y} width={ext.w} height={ext.h} fill="white" />
+      {ks.map((k, i) => <KnockoutShape key={i} k={k} />)}
+    </mask>
+  );
+  return (
+    <g data-zone={z.id} style={{ cursor: "pointer" }}>
+      <defs>{mask(`pour-all-${z.id}`, f.knockouts)}{mask(`pour-other-${z.id}`, f.knockouts.filter((k) => !k.mine))}</defs>
+      <g mask={`url(#pour-other-${z.id})`} opacity={0.42}>
+        <polygon points={pts} fill={color} mask={`url(#pour-all-${z.id})`} />
+        {f.spokes.map((sp, i) => <polyline key={i} points={sp.points.map((p) => p.join(",")).join(" ")} stroke={color} strokeWidth={sp.width} strokeLinecap="butt" />)}
+      </g>
+      <polygon points={pts} fill="none" stroke={selected ? COLORS.select : color} strokeWidth={selected ? 0.25 : 0.1} strokeDasharray={selected ? undefined : "0.6 0.4"} />
+    </g>
+  );
+}
+
+function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, selected, onSelect, onChange, onLayer, onRotate, onDelete, fitSignal, onPour, onText }: {
   pcb: Pcb; schematic: Diagram; pads: PlacedPad[]; rats: ReturnType<typeof ratsnest>; violations: Violation[]; mode: Mode; layer: CopperLayer;
   selected: string | null; onSelect: (id: string | null) => void; onChange: (p: Pcb) => void; onLayer: (l: CopperLayer) => void; onRotate: () => void; onDelete: () => void; fitSignal: number;
+  onPour: (a: [number, number], b: [number, number]) => void; onText: (at: [number, number]) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ x: 40, y: 40, zoom: 1 });
-  const [drag, setDrag] = useState<{ kind: "pan"; sx: number; sy: number; ox: number; oy: number } | { kind: "part"; id: string; start: [number, number]; ox: number; oy: number; dx: number; dy: number } | null>(null);
+  const [drag, setDrag] = useState<{ kind: "pan"; sx: number; sy: number; ox: number; oy: number }
+    | { kind: "part" | "text"; id: string; start: [number, number]; ox: number; oy: number; dx: number; dy: number }
+    | { kind: "pour"; start: [number, number]; end: [number, number] } | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const bodies = pcb.parts.map((p) => ({ p, b: partBody(schematic, p) }));
   // The drawing covers the board and anything waiting beside it.
@@ -215,10 +307,14 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     if (pad) return { kind: "pad" as const, i: Number(pad) };
     const part = el.closest?.("[data-part]")?.getAttribute("data-part");
     if (part) return { kind: "part" as const, id: part };
+    const text = el.closest?.("[data-text]")?.getAttribute("data-text");
+    if (text) return { kind: "text" as const, id: text };
     const track = el.closest?.("[data-track]")?.getAttribute("data-track");
     if (track) return { kind: "track" as const, id: track };
     const via = el.closest?.("[data-via]")?.getAttribute("data-via");
     if (via) return { kind: "via" as const, id: via };
+    const zone = el.closest?.("[data-zone]")?.getAttribute("data-zone");
+    if (zone) return { kind: "zone" as const, id: zone };
     return null;
   };
 
@@ -262,7 +358,20 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
       }
       if (route) { const next = constrain(route.points.at(-1)!, at); setRoute({ ...route, points: [...route.points, next] }); return; }
     }
-    if (mode === "via" && !h) { onChange({ ...pcb, vias: [...pcb.vias, { id: pcbId("v"), x: snapMM(at[0]), y: snapMM(at[1]), size: pcb.rules.viaSize, drill: pcb.rules.viaDrill }] }); return; }
+    if (mode === "via" && (!h || h.kind === "zone")) {
+      const [x, y] = [snapMM(at[0]), snapMM(at[1])];
+      onChange({ ...pcb, vias: [...pcb.vias, { id: pcbId("v"), net: zoneNetAt(pcb, x, y), x, y, size: pcb.rules.viaSize, drill: pcb.rules.viaDrill }] });
+      return;
+    }
+    if (mode === "pour" && e.button === 0) { (e.currentTarget as Element).setPointerCapture(e.pointerId); setDrag({ kind: "pour", start: at, end: at }); return; }
+    if (mode === "text" && e.button === 0) { onText(at); return; }
+    if (h?.kind === "text") {
+      const t = pcb.texts!.find((x) => x.id === h.id)!;
+      onSelect(h.id);
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      setDrag({ kind: "text", id: h.id, start: at, ox: t.x, oy: t.y, dx: 0, dy: 0 });
+      return;
+    }
     if (h?.kind === "part" || (h?.kind === "pad" && mode === "select")) {
       const id = h.kind === "part" ? h.id : pads[h.i].part;
       const p = pcb.parts.find((x) => x.id === id)!;
@@ -271,7 +380,7 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
       setDrag({ kind: "part", id, start: at, ox: p.x, oy: p.y, dx: 0, dy: 0 });
       return;
     }
-    if (h?.kind === "track" || h?.kind === "via") { onSelect(h.id); return; }
+    if (h?.kind === "track" || h?.kind === "via" || h?.kind === "zone") { onSelect(h.id); return; }
     onSelect(null);
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     setDrag({ kind: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y });
@@ -281,11 +390,15 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     if (!drag) return;
     if (drag.kind === "pan") { setView((v) => ({ ...v, x: drag.ox + e.clientX - drag.sx, y: drag.oy + e.clientY - drag.sy })); return; }
     const at = mm(e.clientX, e.clientY);
+    if (drag.kind === "pour") { setDrag({ ...drag, end: at }); return; }
     setDrag({ ...drag, dx: at[0] - drag.start[0], dy: at[1] - drag.start[1] });
   };
   const up = () => {
-    if (drag?.kind === "part" && Math.hypot(drag.dx, drag.dy) > 0.2)
-      onChange({ ...pcb, parts: pcb.parts.map((p) => (p.id === drag.id ? { ...p, x: snapMM(drag.ox + drag.dx), y: snapMM(drag.oy + drag.dy) } : p)) });
+    if (drag?.kind === "pour") onPour(drag.start, drag.end);
+    else if ((drag?.kind === "part" || drag?.kind === "text") && Math.hypot(drag.dx, drag.dy) > 0.2) {
+      const moved = <T extends { id: string; x: number; y: number }>(p: T) => (p.id === drag.id ? { ...p, x: snapMM(drag.ox + drag.dx), y: snapMM(drag.oy + drag.dy) } : p);
+      onChange(drag.kind === "part" ? { ...pcb, parts: pcb.parts.map(moved) } : { ...pcb, texts: pcb.texts?.map(moved) });
+    }
     setDrag(null);
   };
   const key = (e: React.KeyboardEvent) => {
@@ -303,7 +416,8 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
   };
 
   // Parts being dragged draw at their preview position.
-  const shown = drag?.kind === "part" ? { ...pcb, parts: pcb.parts.map((p) => (p.id === drag.id ? { ...p, x: snapMM(drag.ox + drag.dx), y: snapMM(drag.oy + drag.dy) } : p)) } : pcb;
+  const moved = <T extends { id: string; x: number; y: number }>(p: T) => (drag && (drag.kind === "part" || drag.kind === "text") && p.id === drag.id ? { ...p, x: snapMM(drag.ox + drag.dx), y: snapMM(drag.oy + drag.dy) } : p);
+  const shown = drag?.kind === "part" ? { ...pcb, parts: pcb.parts.map(moved) } : drag?.kind === "text" ? { ...pcb, texts: pcb.texts?.map(moved) } : pcb;
   const shownPads = drag?.kind === "part" ? placedPads(shown, schematic) : pads;
   const dim = (l: CopperLayer) => (l === layer ? 1 : 0.45);
   const { w, h, radius } = pcb.board;
@@ -311,11 +425,16 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     <div className="io-pcb" style={{ background: COLORS.bg }}>
       <div ref={host} className="io-wiring-host" tabIndex={0} aria-label="PCB layout. Drag footprints to place them; choose Route to draw tracks."
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onKeyDown={key} onDoubleClick={() => route && finishRoute(route)}
-        data-dragging={drag?.kind} style={{ cursor: mode === "route" ? "crosshair" : mode === "via" ? "cell" : undefined }}>
+        data-dragging={drag?.kind} style={{ cursor: mode === "route" || mode === "pour" ? "crosshair" : mode === "via" ? "cell" : mode === "text" ? "text" : undefined }}>
         <div className="io-wiring-sheet" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           <svg width={(ext.x + ext.w) * PX} height={(ext.y + ext.h) * PX} viewBox={`0 0 ${(ext.x + ext.w) * PX} ${(ext.y + ext.h) * PX}`} style={{ overflow: "visible", display: "block" }}>
             <g transform={`scale(${PX})`} strokeLinecap="round" strokeLinejoin="round">
               <rect x={0} y={0} width={w} height={h} rx={radius} fill={COLORS.board} stroke={COLORS.edge} strokeWidth={0.15} />
+              {(["B.Cu", "F.Cu"] as CopperLayer[]).map((l) => (
+                <g key={l} opacity={dim(l)}>
+                  {(shown.zones ?? []).filter((z) => z.layer === l).map((z) => <PourShape key={z.id} z={z} pcb={shown} pads={shownPads} ext={ext} color={l === "F.Cu" ? COLORS.fcu : COLORS.bcu} selected={selected === z.id} />)}
+                </g>
+              ))}
               {/* Bodies and silkscreen sit under the copper so pads stay clickable. */}
               {shown.parts.map((p) => {
                 const b = partBody(schematic, p);
@@ -323,7 +442,6 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
                 return (
                   <g key={p.id} data-part={p.id} style={{ cursor: "move" }}>
                     <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="transparent" stroke={selected === p.id ? COLORS.select : COLORS.silk} strokeWidth={selected === p.id ? 0.25 : 0.15} />
-                    <text x={b.x} y={b.y - 0.6} fontSize={Math.max(0.9, Math.min(1.6, b.w / 5))} fill={COLORS.silk} fontFamily="Inter, Arial, sans-serif">{p.ref}</text>
                   </g>
                 );
               })}
@@ -350,7 +468,21 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
                   <circle cx={v.x} cy={v.y} r={v.drill / 2} fill={COLORS.bg} />
                 </g>
               ))}
+              {silkItems(shown, schematic).map((t) => {
+                const strokes = textStrokes(t), xs = strokes.flat().map((p) => p[0]), ys = strokes.flat().map((p) => p[1]);
+                const on = selected === t.id, bottom = t.layer === "B.SilkS";
+                return (
+                  <g key={t.id} data-text={t.ref ? undefined : t.id} pointerEvents={t.ref ? "none" : undefined} style={{ cursor: "move" }} opacity={bottom ? 0.55 : 1}>
+                    {!t.ref && xs.length > 0 && <rect x={Math.min(...xs) - 0.3} y={Math.min(...ys) - 0.3} width={Math.max(...xs) - Math.min(...xs) + 0.6} height={Math.max(...ys) - Math.min(...ys) + 0.6} fill="transparent" stroke={on ? COLORS.select : "none"} strokeWidth={0.1} />}
+                    {strokes.map((st, i) => <polyline key={i} points={st.map((p) => p.join(",")).join(" ")} fill="none" stroke={COLORS.silk} strokeWidth={silkWidth(t.size)} />)}
+                  </g>
+                );
+              })}
               <g pointerEvents="none">
+              {drag?.kind === "pour" && (
+                <rect x={Math.min(drag.start[0], drag.end[0])} y={Math.min(drag.start[1], drag.end[1])} width={Math.abs(drag.end[0] - drag.start[0])} height={Math.abs(drag.end[1] - drag.start[1])}
+                  fill={layer === "F.Cu" ? COLORS.fcu : COLORS.bcu} fillOpacity={0.2} stroke={COLORS.select} strokeWidth={0.12} strokeDasharray="0.5 0.3" />
+              )}
               {rats.map((r, i) => <line key={i} x1={r.a.ax} y1={r.a.ay} x2={r.b.ax} y2={r.b.ay} stroke={COLORS.rats} strokeWidth={0.06} opacity={0.75} />)}
               {violations.filter((v) => v.at).map((v, i) => <circle key={i} cx={v.at![0]} cy={v.at![1]} r={0.9} fill="none" stroke={COLORS.drc} strokeWidth={0.12}><title>{v.message}</title></circle>)}
               {route && (
@@ -376,7 +508,7 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
           <span><i style={{ background: COLORS.pad }} />Pads</span><span><i style={{ background: COLORS.rats }} />Ratsnest</span>
           <span className="io-wiring-legend-note">grid {GRID} mm</span>
         </span>
-        <span className="io-wiring-count">{pcb.parts.length} footprints · {pcb.tracks.length} tracks · {pcb.vias.length} vias</span>
+        <span className="io-wiring-count">{pcb.parts.length} footprints · {pcb.tracks.length} tracks · {pcb.vias.length} vias · {(pcb.zones ?? []).length} pours</span>
       </div>
     </div>
   );

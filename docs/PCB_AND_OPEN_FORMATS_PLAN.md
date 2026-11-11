@@ -100,7 +100,8 @@ later. External tools (Freerouting, ngspice) are run through open files, never l
    sheets, multi-unit parts, obstacle-avoiding routing.
 3. **Started (0.1.13):** PCB phase 1 and the core of phases 2–4 — footprints from KiCad names,
    schematic sync and ratsnest, manual two-layer routing with vias, live DRC, Gerber X2 +
-   Excellon + pick-and-place + BOM zip. Next: copper pours, silkscreen text, custom outlines,
+   Excellon + pick-and-place + BOM zip. 0.1.14 adds copper pours (thermals, stitching vias) and
+   silkscreen text. Next: custom outlines,
    bottom-side parts, KiCad footprint and `.kicad_pcb` exchange, IPC-2581, a Gerber viewer,
    then Freerouting via DSN/SES.
 4. Harness and panel layout; WireViz and DXF.
