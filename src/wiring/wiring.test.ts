@@ -1,3 +1,4 @@
+import type { BoardDef } from "./model";
 import { expect, test } from "vitest";
 import { addDevice, block, check, connect, emptyDiagram, moveDevices, nets, removeItems, wireListCSV, symbolBoard, endpointOf } from "./model";
 import { hops, routeAll, routeWire, wirePath } from "./route";
@@ -119,4 +120,32 @@ test("editing a device's IO list resizes the board, keeps wired pins, and drops 
   const next = applyBoard(d, grown);
   expect(next.wires.map((w) => w.from)).toEqual([`${a.id}:l1`]);
   expect(endpointOf(next, `${a.id}:l1`)).toEqual(endpointOf(d, `${a.id}:l1`));
+});
+
+import { exportKicadSymbols, importKicadSymbols, parseSexpr } from "./kicad";
+test("KiCad symbols round-trip: names, numbers, sides, order and part data survive", () => {
+  const esp = { ...BUILT_IN.find((b) => b.id === "esp32-devkit-v1")!, part: { footprint: "Module:ESP32-DevKitC", datasheet: "https://example.com/esp32.pdf" } };
+  const text = exportKicadSymbols([esp]);
+  expect(parseSexpr(text)[0][0]).toBe("kicad_symbol_lib");
+  const [back] = importKicadSymbols(text, (n) => `k-${n}`);
+  const shape = (b: BoardDef) => b.pins.map((p) => [p.side, p.label, Math.round((p.offset - 41) / 20)]);
+  expect(shape(back)).toEqual(shape(esp));
+  expect(back.part?.footprint).toBe("Module:ESP32-DevKitC");
+  expect(back.pins.find((p) => p.label === "GND")?.type).toBe("ground");
+});
+test("KiCad import reads a hand-written library with units, gaps, hidden names and escapes", () => {
+  const lib = `(kicad_symbol_lib (version 20231120) (generator "test")
+    (symbol "Relay \\"SPDT\\"" (property "Reference" "K" (at 0 0 0)) (property "Value" "G5LE" (at 0 0 0)) (property "Datasheet" "~" (at 0 0 0))
+      (symbol "R_1_1" (pin passive line (at -7.62 2.54 0) (length 2.54) (name "A1" (effects)) (number "1" (effects)))
+                      (pin passive line (at -7.62 -2.54 0) (length 2.54) (name "A2" (effects)) (number "2" (effects))))
+      (symbol "R_2_1" (pin passive line (at 7.62 2.54 180) (length 2.54) (name "~" (effects)) (number "3" (effects)))
+                      (pin power_in line (at 0 7.62 270) (length 2.54) (name "VCC" (effects)) (number "4" (effects))))))`;
+  const [b] = importKicadSymbols(lib, () => "r");
+  expect(b.name).toBe('Relay "SPDT"');
+  expect(b.partNumber).toBe("G5LE");
+  expect(b.part).toBeUndefined();
+  const left = b.pins.filter((p) => p.side === "left").map((p) => Math.round((p.offset - 41) / 20));
+  expect(left).toEqual([0, 2]); // the 5.08 mm gap stays a gap
+  expect(b.pins.find((p) => p.number === "3")?.label).toBe("3");
+  expect(b.pins.find((p) => p.number === "4")).toMatchObject({ side: "top", type: "power" });
 });

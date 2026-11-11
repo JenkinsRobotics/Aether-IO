@@ -31,7 +31,10 @@ export interface BoardDef {
   width: number;
   height: number;
   pins: PinDef[];
+  /** Purchasing and layout data; footprint uses KiCad's "Library:Footprint" form. */
+  part?: PartData;
 }
+export interface PartData { manufacturer?: string; mpn?: string; footprint?: string; datasheet?: string; description?: string }
 export interface Device {
   id: string;
   board: string;

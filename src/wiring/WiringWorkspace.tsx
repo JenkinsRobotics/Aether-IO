@@ -7,13 +7,15 @@ import {
 } from "@aether/ui";
 import { WiringCanvas } from "./WiringCanvas";
 import { PinTable } from "./PinTable";
+import { exportKicadSymbols, importKicadSymbols } from "./kicad";
 import { DiagramSvg, THEMES, categoryColor, theme as themeById } from "./DiagramSvg";
-import { BUILT_IN, boardFromDraft, deleteUserBoard, draftFrom, readUserBoards, saveUserBoard } from "./library";
+import { BUILT_IN, boardFromDraft, draftFrom } from "./library";
+import { LIBRARY_FILE, useBoardLibrary } from "./boardLibrary";
 import {
   DEVICE_VIEWS, SHEETS, TAGS, WIRE_COLORS, addDevice, applyBoard, deviceShape, layoutBoard, rowsFrom, splitKey, type DeviceView, billOfMaterials, check, describePin, emptyDiagram, removeItems, uid, wireList, wireNumber,
   type BoardDef, type Diagram, type Glyph, type SheetSize,
 } from "./model";
-import { exportSVG, exportWireList, printPDF } from "./export";
+import { exportSVG, exportWireList, printPDF, save } from "./export";
 
 export interface WiringTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
 
@@ -35,7 +37,8 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
   const [showNumbers, setShowNumbers] = useState(true);
   const [animate, setAnimate] = useState(false);
   const [fitSignal, setFitSignal] = useState(0);
-  const [userBoards, setUserBoards] = useState(readUserBoards);
+  const boardLibrary = useBoardLibrary(notice);
+  const userBoards = boardLibrary.boards;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [report, setReport] = useState("wires");
   const findings = useMemo(() => check(d), [d]);
@@ -49,7 +52,7 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
   const editBoard = (b: BoardDef | null) => { setEditingId(b?.id ?? null); openWorkspace("components"); };
   const newBoard = () => {
     const b = boardFromDraft(draftFrom(), uid("user-"));
-    setUserBoards(saveUserBoard(b));
+    boardLibrary.put(b);
     editBoard(b);
     notice("New board in My boards. Name it and fill in its IO list; it saves as you type.");
   };
@@ -146,10 +149,10 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
 
   const library = <BoardLibrary boards={boards} userIDs={new Set(userBoards.map((b) => b.id))} onPlace={(b) => place(b)}
     onNew={newBoard} onEdit={editBoard}
-    onDelete={(b) => setUserBoards(deleteUserBoard(b.id))} />;
+    onDelete={(b) => boardLibrary.drop(b.id)} />;
 
   const properties = <WiringProperties d={d} selected={selected} onChange={onChange}
-    onSaveBoard={(b) => { setUserBoards(saveUserBoard(b)); notice(`${b.name} saved to My boards — reuse it from the Boards panel.`); }}
+    onSaveBoard={(b) => { boardLibrary.put(b); notice(`${b.name} saved to My boards — reuse it from the Boards panel.`); }}
     onEditBoard={editBoard} />;
 
   const reports = (
@@ -192,19 +195,41 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
     if (source === "builtin") {
       // Built-ins stay as shipped; the first edit makes your own copy.
       const copy = { ...next, id: uid("user-"), category: "My boards", name: next.name === editing!.name ? `${next.name} (custom)` : next.name };
-      setUserBoards(saveUserBoard(copy));
+      boardLibrary.put(copy);
       setEditingId(copy.id);
       notice(`Saved as ${copy.name} in My boards. The built-in board is unchanged.`);
       return;
     }
-    if (source === "user") setUserBoards(saveUserBoard(next));
+    if (source === "user") boardLibrary.put(next);
     if (d.boards[next.id]) onChange(applyBoard(d, next));
+  };
+  const importKicad = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".kicad_sym";
+    input.multiple = true;
+    input.onchange = async () => {
+      try {
+        const found: BoardDef[] = [];
+        for (const f of input.files ?? []) found.push(...importKicadSymbols(await f.text(), (n) => uid(`kicad-${n.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 24)}-`)));
+        if (!found.length) { notice("No symbols found in that library."); return; }
+        boardLibrary.putMany(found);
+        setEditingId(found[0].id);
+        notice(`Imported ${found.length} KiCad symbol${found.length === 1 ? "" : "s"} into My boards.`);
+      } catch (error) { notice(error instanceof Error ? error.message : "Couldn't read that KiCad file."); }
+    };
+    input.click();
   };
   const componentTools: { id: string; label: string; tools: WiringTool[] }[] = [
     { id: "board", label: "Board", tools: [
       { id: "component:new", label: "New board", icon: "plus" },
       { id: "component:duplicate", label: "Duplicate", icon: "duplicate", disabled: !editing },
       { id: "component:delete", label: "Delete", icon: "delete", disabled: source !== "user" },
+    ] },
+    { id: "kicad", label: "KiCad", tools: [
+      { id: "component:kicad-import", label: "Import symbols", icon: "import" },
+      { id: "component:kicad-export", label: "Export symbol", icon: "export", disabled: !editing || editing.style !== "block" },
+      { id: "component:kicad-export-all", label: "Export My boards", icon: "file-download", disabled: !userBoards.length },
     ] },
     { id: "use", label: "Use", tools: [
       { id: "component:place", label: "Place in wiring", icon: "link", disabled: !editing },
@@ -215,18 +240,22 @@ export function useWiringWorkspace({ diagram, name, onChange, notice, openWorksp
     if (id === "component:new") newBoard();
     else if (id === "component:duplicate" && editing) {
       const copy = { ...editing, id: uid("user-"), name: `${editing.name} copy`, category: editing.category === "This document" ? "My boards" : editing.category };
-      setUserBoards(saveUserBoard(copy)); setEditingId(copy.id);
-    } else if (id === "component:delete" && editing && source === "user") { setUserBoards(deleteUserBoard(editing.id)); setEditingId(null); }
+      boardLibrary.put(copy); setEditingId(copy.id);
+    } else if (id === "component:delete" && editing && source === "user") { boardLibrary.drop(editing.id); setEditingId(null); }
+    else if (id === "component:kicad-import") importKicad();
+    else if (id === "component:kicad-export" && editing) save(`${editing.name}.kicad_sym`, "application/x-kicad-symbol", exportKicadSymbols([editing]));
+    else if (id === "component:kicad-export-all") save("My boards.kicad_sym", "application/x-kicad-symbol", exportKicadSymbols(userBoards));
     else if (id === "component:place" && editing) { openWorkspace("wiring"); place(editing); }
-    else if (id === "component:save" && editing) { setUserBoards(saveUserBoard({ ...editing, category: "My boards" })); notice(`${editing.name} saved to My boards.`); }
+    else if (id === "component:save" && editing) { boardLibrary.put({ ...editing, category: "My boards" }); notice(`${editing.name} saved to My boards.`); }
     else return false;
     return true;
   };
   const componentLibrary = <BoardLibrary boards={boards} userIDs={new Set(userBoards.map((b) => b.id))} selectedId={editingId ?? undefined}
-    onPlace={(b) => setEditingId(b.id)} onNew={newBoard} onEdit={(b) => setEditingId(b.id)} onDelete={(b) => { setUserBoards(deleteUserBoard(b.id)); if (b.id === editingId) setEditingId(null); }}
+    onPlace={(b) => setEditingId(b.id)} onNew={newBoard} onEdit={(b) => setEditingId(b.id)} onDelete={(b) => { boardLibrary.drop(b.id); if (b.id === editingId) setEditingId(null); }}
     placeHint="Open this board" />;
   const componentEditor = <ComponentEditor board={editing} source={source} theme={t} onChange={updateBoard} onNew={newBoard} />;
-  const componentProperties = <ComponentProperties board={editing} source={source} onChange={updateBoard} />;
+  const componentProperties = <ComponentProperties board={editing} source={source} onChange={updateBoard}
+    libraryHome={boardLibrary.where === "file" ? `${LIBRARY_FILE} in My files` : boardLibrary.where === "loading" ? "My boards (opening…)" : "this browser (no Studio or local folder connected)"} />;
 
   return {
     canvas, objects, library, properties, reports, tools, selected,
@@ -427,7 +456,7 @@ function ViewPreview({ board, view, label, hint, theme: t }: { board: BoardDef; 
   );
 }
 
-function ComponentProperties({ board, source, onChange }: { board?: BoardDef; source: string | null; onChange: (b: BoardDef) => void }) {
+function ComponentProperties({ board, source, onChange, libraryHome }: { board?: BoardDef; source: string | null; onChange: (b: BoardDef) => void; libraryHome: string }) {
   if (!board || board.style !== "block") return <Inspector><InspectorSection title="Board"><p className="io-wiring-help">Select a board in the library.</p></InspectorSection></Inspector>;
   const meta = { id: board.id, name: board.name, category: board.category, partNumber: board.partNumber, width: board.width, glyph: board.glyph };
   const relayout = (patch: Partial<typeof meta>) => onChange(layoutBoard({ ...meta, ...patch }, rowsFrom(board)));
@@ -440,8 +469,17 @@ function ComponentProperties({ board, source, onChange }: { board?: BoardDef; so
         <FieldRow label="Width"><NumberField aria-label="Board width" value={board.width} min={80} max={600} step={10} unit="px" onValueChange={(v) => v && relayout({ width: v })} /></FieldRow>
         <FieldRow label="Symbol inside"><SelectField aria-label="Symbol inside" value={board.glyph ?? ""} options={GLYPHS} onChange={(e) => relayout({ glyph: (e.target.value || undefined) as Glyph | undefined })} /></FieldRow>
       </InspectorSection>
+      <InspectorSection title="Part data">
+        {([["manufacturer", "Manufacturer"], ["mpn", "MPN"], ["footprint", "Footprint"], ["datasheet", "Datasheet"], ["description", "Description"]] as const).map(([k, label]) => (
+          <FieldRow key={k} label={label}>
+            <TextField aria-label={label} placeholder={k === "footprint" ? "Library:Footprint (KiCad)" : k === "datasheet" ? "https://…" : undefined}
+              value={board.part?.[k] ?? ""} onChange={(e) => onChange({ ...board, part: { ...board.part, [k]: e.target.value || undefined } })} />
+          </FieldRow>
+        ))}
+        {board.part?.datasheet && /^https?:\/\//.test(board.part.datasheet) && <InspectorActions><Button onClick={() => window.open(board.part!.datasheet, "_blank", "noopener")}><AetherIcon name="open-external" /> Open datasheet</Button></InspectorActions>}
+      </InspectorSection>
       <InspectorSection title="Where it lives">
-        <p className="io-wiring-help">{source === "user" ? "My boards (this browser). Every wiring diagram can place it from the Boards panel; edits update devices already using it in the open document." : source === "builtin" ? "Built-in library. Your first edit saves a copy to My boards." : "Only in this document. Use Save to My boards to reuse it elsewhere."}</p>
+        <p className="io-wiring-help">{source === "user" ? `My boards — ${libraryHome}. Every wiring diagram can place it from the Boards panel; edits update devices already using it in the open document.` : source === "builtin" ? "Built-in library. Your first edit saves a copy to My boards." : "Only in this document. Use Save to My boards to reuse it elsewhere."}</p>
       </InspectorSection>
     </Inspector>
   );

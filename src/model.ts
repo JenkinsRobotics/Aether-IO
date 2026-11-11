@@ -1,6 +1,6 @@
 import type { CircuitSymbolKind } from "@aether/ui";
 import type { WorkflowSettings } from "./workflow-settings";
-import type { Diagram } from "./wiring/model";
+import type { BoardDef, Diagram } from "./wiring/model";
 export type Workspace =
   | "components"
   | "schematic"
@@ -35,6 +35,8 @@ export interface Project {
   code: string;
   /** Wiring workspace document: boards, devices and live wires. */
   diagram?: Diagram;
+  /** Component library section: reusable boards (e.g. "My boards.aetherio"). */
+  library?: BoardDef[];
 }
 export const catalog: {
   kind: CircuitSymbolKind;

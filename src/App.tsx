@@ -158,7 +158,7 @@ export default function App() {
     setProject(p);
     setHistory([]);
     setFuture([]);
-    setWorkspace(p.diagram || p.name === "Hardware bench" ? "wiring" : "schematic");
+    setWorkspace(p.library ? "components" : p.diagram || p.name === "Hardware bench" ? "wiring" : "schematic");
     setSelected(p.parts[0]?.id ?? "");
     setRunning(false);
   })().catch(e=>setNotice(e.message)); };

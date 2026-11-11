@@ -9,7 +9,7 @@ export function diagramSVG(d: Diagram, themeId = "paper") {
   return `<?xml version="1.0" encoding="UTF-8"?>\n${markup}`;
 }
 
-function save(name: string, type: string, text: string) {
+export function save(name: string, type: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;

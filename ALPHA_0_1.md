@@ -47,7 +47,7 @@ blueprint. Output: print/PDF and SVG (vector, paper), CSV wire list, parts list.
 duplicate designators, voltage/type mismatches on a net, supply-to-ground shorts and broken
 wires; they are not circuit simulation. Routing uses one movable bend per wire with automatic
 lanes; it does not avoid device bodies, so dense sheets may need a bend dragged by hand.
-My boards are stored per browser until Drive-backed libraries arrive. Three built-in examples
+My boards are saved as "My boards.aetherio" in My files (Studio Drive when hosted, the chosen local folder otherwise; this browser only as a fallback). Boards carry part data (manufacturer, MPN, KiCad footprint, datasheet) and import from or export to KiCad symbol libraries (.kicad_sym). Three built-in examples
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 

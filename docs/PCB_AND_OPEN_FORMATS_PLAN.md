@@ -1,21 +1,25 @@
 # Aether IO — PCB, file types and open formats (plan for approval)
 
-Status: proposal, 2026-11-10. Nothing here is built yet except where marked **shipped**.
+Status: approved to start 2026-11-10; built except where marked planned.
 Requested by Jonathan: PCB design like Eagle/KiCad as its own file type and workspace, open
 standards for every workspace, and the features a solid electronics app should have.
 
 ## Workspaces and documents (like CAD parts and assemblies)
 
-| Workspace | Builds | Document | Status |
+**One file type for everything electrical: `.aetherio`** (Jonathan, 2026-11-10 — matching
+CAD's single `.aethercad`). A document carries whichever sections it needs; each workspace
+edits one section. There is no separate part, library or PCB file type.
+
+| Workspace | Builds | `.aetherio` section | Status |
 |---|---|---|---|
-| Components | Boards/parts: IO list, views, footprint link, part data | `.aetherpart` (library item) | **shipped** (IO list, 4 views; stored in My boards) |
-| Wiring | System and panel wire diagrams, harness references | `.aetherio` sheet | **shipped** |
-| Schematic | Component-level circuits, nets, buses, hierarchical sheets | `.aetherio` sheet | planned (reuses the wiring engine) |
-| PCB | Board outline, stack-up, placement, routing, pours, DRC | `.aetherpcb` | planned |
-| Harness | Cables, connectors, lengths, manufacturing drawing | `.aetherio` sheet | planned |
-| Firmware | Pin map, code, upload | inside `.aetherio` | planned |
-| Simulation | SPICE run on the schematic | inside `.aetherio` | planned |
-| 3D / Manufacture | Board 3D with Aether CAD, fab outputs | from `.aetherpcb` | planned |
+| Components | Boards/parts: IO list, views, footprint link, part data | `library` (reusable boards; "My boards.aetherio") + `diagram.boards` (copies used by a document) | **shipped** |
+| Wiring | System and panel wire diagrams, harness references | `diagram` | **shipped** |
+| Schematic | Component-level circuits, nets, buses, hierarchical sheets | `diagram` (more sheets) | planned (reuses the wiring engine) |
+| PCB | Board outline, stack-up, placement, routing, pours, DRC | `pcb` | planned |
+| Harness | Cables, connectors, lengths, manufacturing drawing | `diagram` / `harness` | planned |
+| Firmware | Pin map, code, upload | `code` | planned |
+| Simulation | SPICE run on the schematic | `simulation` | planned |
+| 3D / Manufacture | Board 3D with Aether CAD, fab outputs | from `pcb` | planned |
 
 One electrical model underneath: parts → pins → nets. Wiring, schematic and PCB are views of it,
 so a wire drawn in one is a ratsnest line in the PCB (forward annotation) and a pin swap on the
@@ -88,8 +92,9 @@ later. External tools (Freerouting, ngspice) are run through open files, never l
 
 ## Proposed order
 
-1. Shared library: move My boards from browser storage to Studio Drive (`.aetherpart`), add a
-   footprint link and part data to each board. KiCad symbol/footprint import.
+1. **Shipped:** shared library — My boards is the `library` section of "My boards.aetherio" in
+   My files (Studio Drive, or the local folder), part data and a KiCad footprint link per board,
+   KiCad symbol library import/export (`.kicad_sym`). KiCad footprint import moves to step 3.
 2. Schematic workspace on the wiring engine: net labels, power ports, ERC; KiCad netlist and
    SPICE export.
 3. PCB workspace phases 1–4, with Gerber/Excellon/IPC-2581 out and a Gerber viewer.
