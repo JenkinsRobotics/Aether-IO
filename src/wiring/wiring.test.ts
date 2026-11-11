@@ -1,0 +1,122 @@
+import { expect, test } from "vitest";
+import { addDevice, block, check, connect, emptyDiagram, moveDevices, nets, removeItems, wireListCSV, symbolBoard, endpointOf } from "./model";
+import { hops, routeAll, routeWire, wirePath } from "./route";
+
+const plc = block("plc", "PLC", "Test", ["1:+24V", "2:0V", "3:DI 1"], ["4:DO 1"]);
+const lamp = symbolBoard("lamp", "Lamp", "Test", "lamp", ["+24V", "0V"]);
+
+test("wires follow their devices when a device moves", () => {
+  let d = addDevice(emptyDiagram(), plc, 100, 100);
+  d = addDevice(d, lamp, 500, 100);
+  const [a, b] = d.devices;
+  d = connect(d, `${a.id}:r4`, `${b.id}:1`);
+  const before = routeAll(d)[0].points;
+  d = moveDevices(d, new Set([b.id]), 0, 60);
+  const after = routeAll(d)[0].points;
+  expect(after[0]).toEqual(before[0]);
+  expect(after.at(-1)!.y).toBe(before.at(-1)!.y + 60);
+  // Every segment stays orthogonal.
+  for (let i = 0; i < after.length - 1; i++) expect(after[i].x === after[i + 1].x || after[i].y === after[i + 1].y).toBe(true);
+});
+
+test("connect rejects duplicates, self-loops and missing pins, and picks a tag from the pins", () => {
+  let d = addDevice(emptyDiagram(), plc, 0, 0);
+  d = addDevice(d, lamp, 400, 0);
+  const [a, b] = d.devices;
+  const once = connect(d, `${a.id}:l1`, `${b.id}:1`);
+  expect(once.wires[0].tags).toEqual(["power"]);
+  expect(connect(once, `${b.id}:1`, `${a.id}:l1`)).toBe(once);
+  expect(connect(once, `${a.id}:l1`, `${a.id}:l1`)).toBe(once);
+  expect(connect(once, `${a.id}:nope`, `${b.id}:2`)).toBe(once);
+});
+
+test("a horizontal run hops over another wire's vertical run, never its own", () => {
+  const h = { id: "h", points: [{ x: 0, y: 50 }, { x: 200, y: 50 }] };
+  const v = { id: "v", points: [{ x: 100, y: 0 }, { x: 100, y: 100 }] };
+  const map = hops([h, v]);
+  expect(map.get("h")!.get(0)).toEqual([100]);
+  expect(map.has("v")).toBe(false);
+  expect(wirePath(h.points, map.get("h"))).toContain("A5 5");
+  // Touching at an end is a connection, not a crossing.
+  expect(hops([h, { id: "t", points: [{ x: 200, y: 0 }, { x: 200, y: 100 }] }]).size).toBe(0);
+});
+
+test("pins facing away still route orthogonally through the gap", () => {
+  const pts = routeWire({ x: 300, y: 0, side: "right" }, { x: 0, y: 100, side: "left" });
+  for (let i = 0; i < pts.length - 1; i++) expect(pts[i].x === pts[i + 1].x || pts[i].y === pts[i + 1].y).toBe(true);
+  expect(pts[0]).toEqual({ x: 300, y: 0 });
+  expect(pts.at(-1)).toEqual({ x: 0, y: 100 });
+});
+
+test("nets join through shared pins; deleting a device drops its wires; checks find shorts", () => {
+  let d = addDevice(emptyDiagram(), plc, 0, 0);
+  d = addDevice(d, lamp, 400, 0);
+  const [a, b] = d.devices;
+  d = connect(d, `${a.id}:l1`, `${b.id}:1`);
+  d = connect(d, `${b.id}:1`, `${a.id}:l2`);
+  const n = nets(d);
+  expect(n.get(`${a.id}:l1`)).toBe(n.get(`${a.id}:l2`));
+  expect(check(d).some((f) => f.message.includes("short"))).toBe(true);
+  expect(wireListCSV(d).split("\n")).toHaveLength(3);
+  const gone = removeItems(d, new Set([b.id]));
+  expect(gone.wires).toHaveLength(0);
+  expect(endpointOf(gone, `${a.id}:l1`)).not.toBeNull();
+});
+
+import { EXAMPLES } from "./examples";
+import { boardFromDraft, draftFrom, BUILT_IN } from "./library";
+test("every built-in example resolves all of its pins and survives a JSON round trip", () => {
+  for (const e of EXAMPLES) {
+    const d = JSON.parse(JSON.stringify(e.make()));
+    expect(d.wires.length).toBeGreaterThan(5);
+    for (const w of d.wires) { expect(endpointOf(d, w.from)).not.toBeNull(); expect(endpointOf(d, w.to)).not.toBeNull(); }
+    expect(check(d).some((f) => f.message.includes("missing pin"))).toBe(false);
+  }
+});
+test("board builder text round-trips a board, keeping numbers, sides and voltages", () => {
+  const esp = BUILT_IN.find((b) => b.id === "esp32-devkit-v1")!;
+  const again = boardFromDraft(draftFrom(esp), esp.id);
+  expect(again.pins.map((p) => [p.side, p.label, p.offset])).toEqual(esp.pins.map((p) => [p.side, p.label, p.offset]));
+  const custom = boardFromDraft({ ...draftFrom(), name: "Mine", rows: [
+    { id: "a", number: "1", label: "VIN", side: "left", voltage: "5V" }, { id: "b", number: "2", label: "GND", side: "left" },
+    { id: "gap", label: "", side: "right" }, { id: "c", label: "OUT", side: "right" },
+  ] }, "u1");
+  expect(custom.pins.find((p) => p.label === "VIN")!.voltage).toBe("5V");
+  expect(custom.pins.find((p) => p.label === "OUT")!.offset).toBe(custom.pins.find((p) => p.label === "GND")!.offset);
+});
+import { inferType } from "./model";
+test("pin types: DC rails are not mistaken for AC, bare terminal numbers stay passive, and examples check clean", () => {
+  expect(inferType("L1 +24V")).toBe("power");
+  expect(inferType("L 120VAC")).toBe("ac");
+  expect(inferType("N")).toBe("ac");
+  expect(inferType("-V 0V")).toBe("ground");
+  expect(inferType("COM")).toBe("io");
+  expect(inferType("2")).toBeUndefined();
+  for (const e of EXAMPLES) expect(check(e.make()).filter((f) => f.level === "warning").map((f) => f.message)).toEqual([]);
+});
+test("wires from different nets never share a channel: the second takes the next lane", () => {
+  let d = addDevice(emptyDiagram(), plc, 0, 0);
+  d = addDevice(d, lamp, 600, 0);
+  d = addDevice(d, lamp, 600, 100);
+  const [a, b, c] = d.devices;
+  d = connect(d, `${a.id}:l3`, `${b.id}:1`);
+  d = connect(d, `${a.id}:r4`, `${c.id}:1`);
+  const [r1, r2] = routeAll(d);
+  const xs = (pts: { x: number; y: number }[]) => pts.slice(1).filter((p, i) => p.x === pts[i].x).map((p) => p.x);
+  for (const x of xs(r2.points)) expect(xs(r1.points)).not.toContain(x);
+});
+
+import { applyBoard, layoutBoard, rowsFrom } from "./model";
+test("editing a device's IO list resizes the board, keeps wired pins, and drops wires to deleted pins", () => {
+  let d = addDevice(emptyDiagram(), plc, 0, 0);
+  d = addDevice(d, lamp, 400, 0);
+  const [a, b] = d.devices;
+  d = connect(d, `${a.id}:l1`, `${b.id}:1`);
+  d = connect(d, `${a.id}:r4`, `${b.id}:2`);
+  const rows = rowsFrom(d.boards.plc);
+  const grown = layoutBoard(d.boards.plc, [...rows.filter((r) => r.id !== "r4"), ...Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, label: `DI ${i + 9}`, side: "left" as const }))]);
+  expect(grown.height).toBeGreaterThan(d.boards.plc.height);
+  const next = applyBoard(d, grown);
+  expect(next.wires.map((w) => w.from)).toEqual([`${a.id}:l1`]);
+  expect(endpointOf(next, `${a.id}:l1`)).toEqual(endpointOf(d, `${a.id}:l1`));
+});

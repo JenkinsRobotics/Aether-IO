@@ -8,7 +8,7 @@ import { useDocumentConnection } from '@aether/session/useDocumentConnection';
 import { WorkflowPanels } from "./WorkflowPanels";
 import { IOObjects, IOComponents, IOProperties, IOAgent } from "./Panels";
 import { type AssistantMessage } from "@aether/ui/concept-widgets";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AetherIcon,
   StudioDocumentBar as DocumentBar,
@@ -36,6 +36,7 @@ import {
 } from "@aether/ui";
 import { Home } from "./Home";
 import { CircuitCanvas } from "./CircuitCanvas";
+import { useWiringWorkspace } from "./wiring/WiringWorkspace";
 import {
   createProject,
   addPart,
@@ -49,6 +50,7 @@ import {
 } from "./model";
 import "./io.css";
 const workspaces = [
+  { id: "components", label: "Components" },
   { id: "schematic", label: "Schematic" },
   { id: "pcb", label: "PCB Layout" },
   { id: "wiring", label: "Wiring" },
@@ -110,6 +112,15 @@ export default function App() {
   }, []);
   const isCanvas = ["schematic", "pcb", "wiring"].includes(workspace);
   const part = project?.parts.find((p) => p.id === selected);
+  const wiringOn = workspace === "wiring";
+  const wiring = useWiringWorkspace({
+    diagram: project?.diagram,
+    name: project?.name ?? "Circuit",
+    onChange: (diagram) => project && change({ ...project, diagram }),
+    notice: setNotice,
+    openWorkspace: (id) => { setWorkspace(id); setWireMode(false); setRunning(false); },
+  });
+  const componentsOn = workspace === "components";
   useEffect(() => {
     try {
       localStorage.setItem("aether-io.layout.studio-v1", preset);
@@ -147,7 +158,7 @@ export default function App() {
     setProject(p);
     setHistory([]);
     setFuture([]);
-    setWorkspace(p.name === "Hardware bench" ? "wiring" : "schematic");
+    setWorkspace(p.diagram || p.name === "Hardware bench" ? "wiring" : "schematic");
     setSelected(p.parts[0]?.id ?? "");
     setRunning(false);
   })().catch(e=>setNotice(e.message)); };
@@ -168,6 +179,19 @@ export default function App() {
     { id:'undo', label:'Undo', heading:'Edit', shortcut:'Mod+Z', disabled:!(history.length > 0), run:undo },
     { id:'redo', label:'Redo', shortcut:'Mod+Shift+Z', disabled:!(future.length > 0), run:redo },
   ]);
+  // The shortcut labels above are display-only; bind the keys here (text fields keep their own undo).
+  const historyKeys = useRef({ undo, redo });
+  historyKeys.current = { undo, redo };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      if ((e.target as HTMLElement | null)?.closest?.("input,textarea,select,[contenteditable]")) return;
+      e.preventDefault();
+      if (e.shiftKey) historyKeys.current.redo(); else historyKeys.current.undo();
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
 
   const place = (kind: CircuitSymbolKind, pos = { x: 550, y: 490 }) => {
     if (!project || !catalog.some((c) => c.kind === kind)) return;
@@ -191,6 +215,7 @@ export default function App() {
   };
   const command = (id: string) => {
     if (!project) return;
+    if ((wiringOn || componentsOn) && wiring.command(id)) return;
     if (id === "select") setWireMode(false);
     else if (id === "wire") {
       setWireMode(true);
@@ -369,7 +394,25 @@ export default function App() {
                     : isCanvas
                       ? "DESIGN"
                       : "PREPARE",
-                groups: !isCanvas
+                groups: componentsOn
+                  ? [
+                      ...wiring.componentTools.map((g) => ({
+                        id: g.id,
+                        label: g.label,
+                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
+                      })),
+                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
+                    ]
+                  : wiringOn
+                  ? [
+                      ...wiring.tools.map((g) => ({
+                        id: g.id,
+                        label: g.label,
+                        tools: g.tools.map((x) => ({ ...tool(x.id, x.label, x.icon, !!x.disabled), active: !!x.active })),
+                      })),
+                      { id: "history", label: "History", tools: [tool("undo", "Undo", "undo", !history.length), tool("redo", "Redo", "redo", !future.length)] },
+                    ]
+                  : !isCanvas
                   ? [
                       {
                         id: "firmware",
@@ -447,7 +490,7 @@ export default function App() {
             title: "Objects",
             icon: <AetherIcon name="layers" />,
             collection: true,
-            content: objects,
+            content: componentsOn ? wiring.componentLibrary : wiringOn ? wiring.objects : objects,
           },
           {
             id: "agent",
@@ -461,18 +504,29 @@ export default function App() {
           setHistory(states.slice(0, index)); setProject(states[index]); setFuture(states.slice(index + 1)); setSelected(''); setRunning(false);
         }}/> }), { advisor: "agent" })}
         rightPanels={[
-          { id: "library", title: "Components", icon: <AetherIcon name="plus"/>, content: library },
+          componentsOn
+            ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.componentLibrary }
+            : wiringOn
+            ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.library }
+            : { id: "library", title: "Components", icon: <AetherIcon name="plus"/>, content: library },
           {
             id: "properties",
             title: "Properties",
             icon: <AetherIcon name="settings" />,
-            content: properties,
+            content: componentsOn ? wiring.componentProperties : wiringOn ? wiring.properties : properties,
           },
         ]}
 
       >
         <div className="io-work-area">
-          {!isCanvas ? (
+          {componentsOn ? (
+            wiring.componentEditor
+          ) : wiringOn ? (
+            <>
+              {wiring.canvas}
+              <div className="io-bottom">{wiring.reports}</div>
+            </>
+          ) : !isCanvas ? (
             <WorkflowPanels
               workspace={workspace}
               project={project}
@@ -506,7 +560,7 @@ export default function App() {
               onConnect={(a, b) => change(connect(project, a, b))}
             />
           )}
-          {isCanvas && (
+          {isCanvas && !wiringOn && (
             <div className="io-bottom">
               <div className="io-bottom-tabs">
                 {[

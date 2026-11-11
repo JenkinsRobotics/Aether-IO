@@ -1,6 +1,8 @@
 import type { CircuitSymbolKind } from "@aether/ui";
 import type { WorkflowSettings } from "./workflow-settings";
+import type { Diagram } from "./wiring/model";
 export type Workspace =
+  | "components"
   | "schematic"
   | "pcb"
   | "wiring"
@@ -31,6 +33,8 @@ export interface Project {
   parts: Part[];
   wires: Wire[];
   code: string;
+  /** Wiring workspace document: boards, devices and live wires. */
+  diagram?: Diagram;
 }
 export const catalog: {
   kind: CircuitSymbolKind;

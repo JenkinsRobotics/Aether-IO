@@ -38,6 +38,19 @@ server. Product APIs must be provided for connected operations.
 
 ## Current limits
 
+**Wiring diagrams (new).** The Wiring workspace draws live wire diagrams: drag from pin to
+pin to wire, move devices and wires follow, crossings hop automatically, and wires carry
+tags, colours, gauges and numbers. Boards come from a built-in library (ESP32, Arduino Nano,
+Raspberry Pi, PCA9685, WAGO 750 IO, relays, sensors, power) or are built with the IO-list
+table and saved to My boards (this browser). Backgrounds: node grid, node grid light, paper,
+blueprint. Output: print/PDF and SVG (vector, paper), CSV wire list, parts list. Checks cover
+duplicate designators, voltage/type mismatches on a net, supply-to-ground shorts and broken
+wires; they are not circuit simulation. Routing uses one movable bend per wire with automatic
+lanes; it does not avoid device bodies, so dense sheets may need a bend dragged by hand.
+My boards are stored per browser until Drive-backed libraries arrive. Three built-in examples
+recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
+ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
+
 Includes the shared application home and early circuit/wiring editor. The interface does not provide validated circuit simulation, firmware execution, PCB routing checks or manufacturing exports. The built-in examples are authoring samples, not verified electrical designs.
 
 Third-party components and artwork retain their individual licenses and

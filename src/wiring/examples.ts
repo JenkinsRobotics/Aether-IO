@@ -1,0 +1,181 @@
+// Built-in examples. The first two recreate Jonathan's printed Affinity wire diagrams
+// (RBC training panel, Jenkins Robotics tactile sensor) as live, editable documents.
+import { BUILT_IN } from "./library";
+import { emptyDiagram, type Diagram, type SheetSize, type Wire } from "./model";
+
+const boards = Object.fromEntries(BUILT_IN.map((b) => [b.id, b]));
+
+function builder(size: SheetSize, theme: string, title: Partial<Diagram["sheet"]["title"]>) {
+  const d = emptyDiagram(size);
+  d.sheet.theme = theme;
+  Object.assign(d.sheet.title, title);
+  let n = 0;
+  const add = (board: string, x: number, y: number, tag: string, extra: { title?: string; note?: string } = {}) => {
+    d.boards[board] = boards[board];
+    d.devices.push({ id: `d-${tag}`, board, tag, x, y, ...extra });
+    return `d-${tag}`;
+  };
+  /** Find a pin by number or label; "label#2" picks the second pin with that label. */
+  const pin = (device: string, ref: string) => {
+    const v = d.devices.find((x) => x.id === device)!;
+    const [name, nth] = ref.split("#");
+    const matches = d.boards[v.board].pins.filter((p) => p.number === name || p.label === name || p.id === name);
+    const p = matches[(Number(nth) || 1) - 1];
+    if (!p) throw new Error(`Example pin ${ref} not on ${v.tag}`);
+    return `${device}:${p.id}`;
+  };
+  const wire = (a: string, ap: string, b: string, bp: string, tag: string, more: Partial<Wire> = {}) => {
+    d.wires.push({ id: `w${++n}`, from: pin(a, ap), to: pin(b, bp), tags: [tag], ...more });
+  };
+  return { d, add, wire };
+}
+
+// Wire colours follow the legend on the original print: +24 VDC brown, 0 V blue, 120 VAC black / white.
+function trainingPanel(): Diagram {
+  const { d, add, wire } = builder("tabloid", "paper", {
+    company: "RBC", title: "Pallet training wire diagram", drawing: "RWD-TRAIN-01", revision: "A",
+    designedBy: "J. Jenkins", approvedBy: "", date: "2018-11-26", sheet: "1 / 1",
+  });
+  const rc = add("robot-controller", 70, 50, "RC1", { title: "Fanuc LR Mate robot controller" });
+  const cpl = add("wago-750-352", 640, 50, "A1", { title: "WAGO 750-352 EtherNet/IP" });
+  const pwr = add("wago-750-602", 640, 170, "A2", { title: "WAGO 750-602 Power Dist" });
+  const end = add("wago-750-600", 1000, 170, "A5", { title: "WAGO 750-600 END" });
+  const di = add("wago-750-1405", 640, 360, "A3", { title: "WAGO 750-1405 16-IN (PNP)", note: "*Pallet inputs to robot" });
+  const dout = add("wago-750-1504", 1000, 360, "A4", { title: "WAGO 750-1504 16-OUT (PNP)", note: "*Pallet outputs from robot" });
+  const mach = add("wago-750-352", 1330, 50, "A10", { title: "Machine WAGO 750-352", note: "IP 192.168.1.1" });
+
+  const s1 = add("sensor-pnp", 150, 230, "B1", { title: "Sensor 1 · laser" });
+  const s2 = add("sensor-npn", 150, 330, "B2", { title: "Sensor 2" });
+  const sw1 = add("pb-nc", 330, 440, "S1", { title: "Switch 1 · push NC" });
+  const sw2 = add("pb-no", 330, 510, "S2", { title: "Switch 2 · push NO" });
+  const sw3 = add("toggle-no", 330, 580, "S3", { title: "Switch 3 · toggle NO" });
+  const sw4 = add("contact-nc", 330, 650, "S4", { title: "Switch 4 · toggle NC" });
+
+  const k1 = add("relay-spdt-24", 1390, 330, "K1", { title: "Relay 1 · 24 V 6 A" });
+  const k2 = add("relay-spdt-24", 1390, 470, "K2", { title: "Relay 2 · 24 V 6 A" });
+  const stack = add("stacklight-5", 1390, 610, "H1", { title: "Stack light" });
+
+  d.frames.push({ id: "f-power", x: 40, y: 720, w: 900, h: 230, label: "PALLET POWER · 120 VAC 1-PHASE + G" });
+  const outlet = add("outlet", 80, 800, "X1", { title: "NEMA 5-15 outlet" });
+  const brk = add("breaker", 230, 800, "Q1", { title: "20 A breaker" });
+  const disc = add("toggle-no", 380, 800, "Q2", { title: "Disconnect switch" });
+  const psu = add("psu-24vdc", 560, 760, "G1", { title: "Keyence MS2H50 24 VDC" });
+  const pe = add("ground", 800, 880, "PE1");
+  const pe2 = add("ground", 560, 900, "PE2");
+
+  wire(rc, "ETH EtherNet/IP", cpl, "X1", "network");
+  wire(cpl, "X2", mach, "X1", "network", { reference: true });
+  wire(cpl, "1", pwr, "2", "power", { color: "brown" });
+  wire(cpl, "2", pwr, "3", "ground", { color: "blue" });
+  wire(pwr, "4", pe, "1", "ground", { color: "green" });
+  wire(pwr, "+24V bus", end, "+24V bus", "power", { color: "brown" });
+  wire(pwr, "0V bus", end, "0V bus", "ground", { color: "blue" });
+  wire(pwr, "GND bus", end, "GND bus", "ground", { color: "green" });
+  wire(di, "+24V bus", dout, "+24V bus", "power", { color: "brown" });
+  wire(di, "0V bus", dout, "0V bus", "ground", { color: "blue" });
+  wire(di, "GND bus", dout, "GND bus", "ground", { color: "green" });
+  wire(pwr, "+24V bus", di, "+24V bus", "power", { color: "brown" });
+  wire(end, "0V bus", dout, "0V bus", "ground", { color: "blue" });
+
+  wire(sw1, "2", di, "1", "io");
+  wire(sw2, "2", di, "2", "io");
+  wire(s1, "BK", di, "3", "io");
+  wire(sw3, "2", di, "10", "io");
+  wire(sw4, "2", di, "11", "io");
+  wire(s2, "BK", di, "12", "io");
+  for (const s of [sw1, sw2, sw3, sw4]) wire(s, "1", pwr, "6", "power", { color: "brown", reference: true });
+  for (const s of [s1, s2]) {
+    wire(s, "BN", pwr, "6", "power", { color: "brown", reference: true });
+    wire(s, "BU", pwr, "7", "ground", { color: "blue", reference: true });
+  }
+
+  wire(dout, "1", k1, "A1 coil +", "io");
+  wire(dout, "10", k2, "A1 coil +", "io");
+  ["2", "3", "4", "5", "6"].forEach((o, i) => wire(dout, o, stack, `L${i + 1} +24V`, "io"));
+  wire(k1, "A2 coil −", pwr, "7", "ground", { color: "blue", reference: true });
+  wire(k2, "A2 coil −", pwr, "7", "ground", { color: "blue", reference: true });
+  wire(stack, "COM 0V", pwr, "7", "ground", { color: "blue", reference: true });
+
+  wire(outlet, "2", brk, "1", "ac", { color: "black" });
+  wire(brk, "2", disc, "1", "ac", { color: "black" });
+  wire(disc, "2", psu, "L 120VAC", "ac", { color: "black" });
+  wire(outlet, "1", psu, "N", "ac", { color: "white" });
+  wire(psu, "PE GND", pe2, "1", "ground", { color: "green" });
+  wire(psu, "+V 24VDC", pwr, "6", "power", { color: "brown" });
+  wire(psu, "-V 0V", pwr, "7", "ground", { color: "blue" });
+
+  d.notes.push({ id: "n-legend", x: 1330, y: 880, size: 11, text: "Wire colours\n+24 VDC brown · 0 V blue\n120 VAC L1 black · N white · PE green" });
+  return d;
+}
+
+function tactileSensor(): Diagram {
+  const { d, add, wire } = builder("letter", "paper", {
+    company: "JENKINS ROBOTICS", title: "Biorobotics tactile sensor", drawing: "JRTSWD1", revision: "0",
+    designedBy: "Jonathan J.", approvedBy: "", date: "2021-10-01", sheet: "1 / 1",
+  });
+  const nano = add("arduino-nano", 110, 110, "A1", { title: "Arduino Nano" });
+  d.frames.push({ id: "f-out", x: 420, y: 40, w: 290, h: 330, label: "OUTPUTS" });
+  const ring = add("neopixel-ring", 500, 90, "P1", { title: "NeoPixel ring 1" });
+  const oled = add("oled-ssd1306", 500, 230, "P2", { title: "OLED screen" });
+  d.frames.push({ id: "f-in", x: 420, y: 390, w: 600, h: 320, label: "INPUTS" });
+  const fsr = add("fsr", 470, 450, "RF1", { title: "FSR" });
+  const r1 = add("resistor", 470, 560, "R1", { title: "10 kΩ" });
+  const g1 = add("ground", 590, 640, "PE1");
+  const th = add("thermistor", 680, 450, "RT1", { title: "Thermistor" });
+  const r2 = add("resistor", 680, 560, "R2", { title: "10 kΩ" });
+  const g2 = add("ground", 800, 640, "PE2");
+  const hall = add("hall-module", 850, 440, "B1", { title: "Hall effect sensor" });
+
+  wire(nano, "6", ring, "DIN", "network");
+  wire(nano, "27", ring, "5V", "power", { color: "red" });
+  wire(nano, "29", ring, "GND", "ground", { color: "black" });
+  wire(nano, "24", oled, "SCL", "network");
+  wire(nano, "23", oled, "SDA", "network");
+  wire(nano, "27", oled, "VCC", "power", { color: "red" });
+  wire(nano, "29", oled, "GND", "ground", { color: "black" });
+
+  wire(fsr, "1", nano, "27", "power", { color: "red", reference: true });
+  wire(fsr, "2", r1, "1", "signal");
+  wire(r1, "2", g1, "1", "ground", { color: "black" });
+  wire(nano, "21", fsr, "2", "signal");
+  wire(th, "1", nano, "27", "power", { color: "red", reference: true });
+  wire(th, "2", r2, "1", "signal");
+  wire(r2, "2", g2, "1", "ground", { color: "black" });
+  wire(nano, "19", th, "2", "signal");
+  wire(hall, "+5V", nano, "27", "power", { color: "red", reference: true });
+  wire(hall, "GND", nano, "4", "ground", { color: "black", reference: true });
+  wire(hall, "AO", nano, "20", "signal", { reference: true });
+  return d;
+}
+
+function servoRig(): Diagram {
+  const { d, add, wire } = builder("tabloid", "grid", {
+    company: "JENKINS ROBOTICS", title: "Head servo rig", drawing: "JR-HEAD-01", revision: "A", designedBy: "J. Jenkins", date: new Date().toISOString().slice(0, 10), sheet: "1 / 1",
+  });
+  const psu = add("psu-24vdc", 440, 560, "G1", { title: "Bench supply 5 V 10 A", note: "Servo rail · 5 V" });
+  const esp = add("esp32-devkit-v1", 400, 120, "A1", { title: "ESP32 controller", note: "Firmware: Aether hardware stream" });
+  const pca = add("pca9685", 860, 120, "A2", { title: "PCA9685 servo driver", note: "I²C 0x40 · 50 Hz" });
+  const names = ["Neck pan", "Neck tilt", "Jaw", "Eye L/R", "Eye U/D", "Brow"];
+  const servos = names.map((name, i) => add("servo", 1260, 90 + i * 120, `M${i + 1}`, { title: name }));
+  const gnd = add("ground", 330, 700, "PE1");
+  wire(psu, "+V 24VDC", pca, "V+", "power");
+  wire(psu, "-V 0V", pca, "GND", "ground");
+  wire(psu, "-V 0V#2", esp, "GND", "ground");
+  wire(psu, "PE GND", gnd, "1", "ground");
+  wire(esp, "GPIO21 SDA", pca, "SDA", "network");
+  wire(esp, "GPIO22 SCL", pca, "SCL", "network");
+  wire(esp, "3V3", pca, "VCC", "power");
+  servos.forEach((s, i) => {
+    wire(pca, `${i}`, s, "SIG", "io");
+    wire(s, "V+ 5V", psu, "+V 24VDC#2", "power", { reference: true });
+    wire(s, "GND", psu, "-V 0V#2", "ground", { reference: true, planned: i > 3 });
+  });
+  d.frames.push({ id: "f-head", x: 1220, y: 50, w: 340, h: 760, label: "HEAD" });
+  return d;
+}
+
+export const EXAMPLES: { id: string; name: string; description: string; make: () => Diagram }[] = [
+  { id: "training-panel", name: "RBC pallet training panel", description: "Recreated from RWD training print: robot controller, WAGO EtherNet/IP IO, sensors, switches, relays, stack light and 120 VAC supply.", make: trainingPanel },
+  { id: "tactile-sensor", name: "Tactile sensor (Arduino Nano)", description: "Recreated from the Jenkins Robotics JRTSWD1 print: NeoPixel ring, OLED, FSR, thermistor and Hall sensor.", make: tactileSensor },
+  { id: "servo-rig", name: "ESP32 head servo rig", description: "ESP32 driving a PCA9685 and six servos on a 5 V rail, in the node-grid look.", make: servoRig },
+];

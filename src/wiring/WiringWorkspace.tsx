@@ -1,0 +1,478 @@
+// Everything the Wiring workspace contributes to the standard IO shell:
+// canvas, ribbon tools, Objects tree, Boards library, Properties and Reports.
+import { useMemo, useState } from "react";
+import {
+  AetherIcon, Button, Checkbox, DataTable, FieldRow, Inspector, InspectorActions, InspectorSection,
+  NumberField, SearchField, SegmentedControl, SelectField, TextField, TreePanel, type AetherIconName,
+} from "@aether/ui";
+import { WiringCanvas } from "./WiringCanvas";
+import { PinTable } from "./PinTable";
+import { DiagramSvg, THEMES, categoryColor, theme as themeById } from "./DiagramSvg";
+import { BUILT_IN, boardFromDraft, deleteUserBoard, draftFrom, readUserBoards, saveUserBoard } from "./library";
+import {
+  DEVICE_VIEWS, SHEETS, TAGS, WIRE_COLORS, addDevice, applyBoard, deviceShape, layoutBoard, rowsFrom, splitKey, type DeviceView, billOfMaterials, check, describePin, emptyDiagram, removeItems, uid, wireList, wireNumber,
+  type BoardDef, type Diagram, type Glyph, type SheetSize,
+} from "./model";
+import { exportSVG, exportWireList, printPDF } from "./export";
+
+export interface WiringTool { id: string; label: string; icon: AetherIconName; disabled?: boolean; active?: boolean }
+
+export function useWiringWorkspace({ diagram, name, onChange, notice, openWorkspace }: {
+  diagram: Diagram | undefined; name: string; onChange: (d: Diagram) => void; notice: (text: string) => void;
+  /** Switch the app between the Components (board design) and Wiring workspaces. */
+  openWorkspace: (id: "components" | "wiring") => void;
+}) {
+  // Built-in boards follow the app's library (pin ids are stable), so fixes reach old documents.
+  const d = useMemo(() => {
+    const base = diagram ?? emptyDiagram();
+    const boards = { ...base.boards };
+    for (const b of BUILT_IN) if (boards[b.id]) boards[b.id] = b;
+    return { ...base, boards };
+  }, [diagram]);
+  const t = themeById(d.sheet.theme ?? "grid");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [tagFilter, setTagFilter] = useState<Set<string>>(new Set());
+  const [showNumbers, setShowNumbers] = useState(true);
+  const [animate, setAnimate] = useState(false);
+  const [fitSignal, setFitSignal] = useState(0);
+  const [userBoards, setUserBoards] = useState(readUserBoards);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [report, setReport] = useState("wires");
+  const findings = useMemo(() => check(d), [d]);
+  const warnings = findings.filter((f) => f.level === "warning").length;
+  // Boards that only live in this document (edited copies) are listed with the library.
+  const boards = useMemo(() => {
+    const known = new Set([...userBoards, ...BUILT_IN].map((b) => b.id));
+    const local = Object.values(d.boards).filter((b) => !known.has(b.id) && b.style === "block");
+    return [...userBoards, ...local.map((b) => ({ ...b, category: "This document" })), ...BUILT_IN];
+  }, [userBoards, d.boards]);
+  const editBoard = (b: BoardDef | null) => { setEditingId(b?.id ?? null); openWorkspace("components"); };
+  const newBoard = () => {
+    const b = boardFromDraft(draftFrom(), uid("user-"));
+    setUserBoards(saveUserBoard(b));
+    editBoard(b);
+    notice("New board in My boards. Name it and fill in its IO list; it saves as you type.");
+  };
+
+  const place = (board: BoardDef, at?: { x: number; y: number }) => {
+    const s = SHEETS[d.sheet.size];
+    const p = at ?? { x: s.w / 2 - board.width / 2 + (d.devices.length % 6) * 15, y: s.h / 3 + (d.devices.length % 6) * 15 };
+    const next = addDevice(d, board, p.x, p.y);
+    onChange(next);
+    setSelected(new Set([next.devices.at(-1)!.id]));
+    notice(`${board.name} placed. Drag from any pin to another pin to wire it.`);
+  };
+  const remove = () => {
+    if (!selected.size) return;
+    onChange(removeItems(d, selected));
+    setSelected(new Set());
+  };
+  const duplicate = () => {
+    const devices = d.devices.filter((v) => selected.has(v.id));
+    if (!devices.length) return;
+    let next = d;
+    for (const v of devices) next = addDevice(next, d.boards[v.board], v.x + 30, v.y + 30);
+    onChange(next);
+    setSelected(new Set(next.devices.slice(-devices.length).map((v) => v.id)));
+  };
+  const addFrame = () => {
+    const f = { id: uid("f"), x: 80, y: 80, w: 400, h: 260, label: "GROUP" };
+    onChange({ ...d, frames: [...d.frames, f] });
+    setSelected(new Set([f.id]));
+  };
+  const addNote = () => {
+    const n = { id: uid("n"), x: 100, y: 100, text: "Note", size: 12 };
+    onChange({ ...d, notes: [...d.notes, n] });
+    setSelected(new Set([n.id]));
+  };
+
+  const tools: { id: string; label: string; tools: WiringTool[] }[] = [
+    { id: "add", label: "Add", tools: [
+      { id: "wiring:board", label: "New board", icon: "cpu" },
+      { id: "wiring:frame", label: "Group box", icon: "rectangle-dashed" },
+      { id: "wiring:note", label: "Text", icon: "text" },
+    ] },
+    { id: "edit", label: "Edit", tools: [
+      { id: "wiring:duplicate", label: "Duplicate", icon: "duplicate", disabled: !d.devices.some((v) => selected.has(v.id)) },
+      { id: "wiring:delete", label: "Delete", icon: "delete", disabled: !selected.size },
+    ] },
+    { id: "view", label: "View", tools: [
+      { id: "wiring:numbers", label: "Wire numbers", icon: "list-numbered", active: showNumbers },
+      { id: "wiring:animate", label: animate ? "Pause flow" : "Show flow", icon: animate ? "pause" : "play", active: animate },
+      { id: "wiring:fit", label: "Fit sheet", icon: "fit" },
+    ] },
+    { id: "output", label: "Output", tools: [
+      { id: "wiring:pdf", label: "Print / PDF", icon: "file-pdf" },
+      { id: "wiring:svg", label: "Export SVG", icon: "file-vector" },
+      { id: "wiring:csv", label: "Wire list CSV", icon: "file-spreadsheet" },
+    ] },
+  ];
+  const command = (id: string) => {
+    switch (id) {
+      case "wiring:board": newBoard(); return true;
+      case "wiring:frame": addFrame(); return true;
+      case "wiring:note": addNote(); return true;
+      case "wiring:duplicate": duplicate(); return true;
+      case "wiring:delete": remove(); return true;
+      case "wiring:numbers": setShowNumbers((v) => !v); return true;
+      case "wiring:animate": setAnimate((v) => !v); return true;
+      case "wiring:fit": setFitSignal((n) => n + 1); return true;
+      case "wiring:pdf": printPDF(d, name); notice("Print opened. Choose Save as PDF to keep it as vector artwork."); return true;
+      case "wiring:svg": exportSVG(d, name); return true;
+      case "wiring:csv": exportWireList(d, name); return true;
+    }
+    return false;
+  };
+
+  const canvas = (
+    <WiringCanvas diagram={d} theme={t} selected={selected} onSelect={setSelected} onChange={onChange} onDelete={remove}
+      onDropBoard={(id, at) => { const b = boards.find((x) => x.id === id) ?? d.boards[id]; if (b) place(b, at); }}
+      onNotice={notice} showNumbers={showNumbers} animate={animate} tagFilter={tagFilter} onTagFilter={setTagFilter}
+      findings={warnings} fitSignal={fitSignal} />
+  );
+
+  const objects = (
+    <TreePanel title="Objects" ariaLabel="Wiring objects"
+      nodes={[
+        { id: "devices", label: `Devices (${d.devices.length})`, icon: <AetherIcon name="cpu" />, children: d.devices.map((v) => ({ id: v.id, label: `${v.tag} · ${v.title || d.boards[v.board]?.name}`, icon: <AetherIcon name={d.boards[v.board]?.style === "symbol" ? "connector" : "hardware"} /> })) },
+        { id: "wires", label: `Wires (${d.wires.length})`, icon: <AetherIcon name="link" />, children: d.wires.map((w) => ({ id: w.id, label: `${wireNumber(d, w.id)} · ${describePin(d, w.from)} → ${describePin(d, w.to)}`, icon: <AetherIcon name="link" /> })) },
+        ...(d.frames.length ? [{ id: "frames", label: "Groups", icon: <AetherIcon name="rectangle-dashed" />, children: d.frames.map((f) => ({ id: f.id, label: f.label, icon: <AetherIcon name="rectangle-dashed" /> })) }] : []),
+      ]}
+      selectedIDs={selected}
+      onSelect={(ids) => setSelected(new Set(ids.filter((id) => !["devices", "wires", "frames"].includes(id))))}
+      secondary={<div className="io-tree-summary"><span>{d.devices.length} devices</span><span>{d.wires.length} wires</span></div>}
+    />
+  );
+
+  const library = <BoardLibrary boards={boards} userIDs={new Set(userBoards.map((b) => b.id))} onPlace={(b) => place(b)}
+    onNew={newBoard} onEdit={editBoard}
+    onDelete={(b) => setUserBoards(deleteUserBoard(b.id))} />;
+
+  const properties = <WiringProperties d={d} selected={selected} onChange={onChange}
+    onSaveBoard={(b) => { setUserBoards(saveUserBoard(b)); notice(`${b.name} saved to My boards — reuse it from the Boards panel.`); }}
+    onEditBoard={editBoard} />;
+
+  const reports = (
+    <div className="io-wiring-reports">
+      <div className="io-bottom-tabs">
+        {[["wires", `Wire list (${d.wires.length})`], ["bom", "Parts"], ["checks", `Checks${warnings ? ` (${warnings})` : ""}`]].map(([id, label]) => (
+          <Button key={id} aria-pressed={report === id} onClick={() => setReport(id)}>{label}</Button>
+        ))}
+        <span>Generated from the drawing · updates as you wire</span>
+      </div>
+      <div className="io-bottom-scroll">
+        {report === "wires" ? (
+          <DataTable ariaLabel="Wire list" rows={wireList(d).map((r, i) => ({ ...r, id: d.wires[i].id }))} rowID={(r) => r.id}
+            selectedIDs={selected} onSelect={(ids) => setSelected(new Set(ids))}
+            columns={[
+              { id: "n", header: "Wire", cell: (r) => r.number }, { id: "from", header: "From", cell: (r) => r.from }, { id: "to", header: "To", cell: (r) => r.to },
+              { id: "net", header: "Net", cell: (r) => r.net }, { id: "tags", header: "Tags", cell: (r) => r.tags }, { id: "color", header: "Colour", cell: (r) => r.color }, { id: "gauge", header: "Gauge", cell: (r) => r.gauge },
+            ]} />
+        ) : report === "bom" ? (
+          <DataTable ariaLabel="Parts list" rows={billOfMaterials(d)} rowID={(r) => r.id} selectedIDs={new Set<string>()} onSelect={() => {}}
+            columns={[{ id: "q", header: "Qty", cell: (r) => String(r.quantity) }, { id: "name", header: "Part", cell: (r) => r.name }, { id: "pn", header: "Part number", cell: (r) => r.part }, { id: "tags", header: "Designators", cell: (r) => r.tags }]} />
+        ) : (
+          <ul className="io-wiring-findings">
+            {findings.length ? findings.map((f, i) => (
+              <li key={i} data-level={f.level}>
+                <AetherIcon name={f.level === "warning" ? "status-error" : "info"} /><span>{f.message}</span>
+                {f.items.length > 0 && <Button onClick={() => setSelected(new Set(f.items))}>Select</Button>}
+              </li>
+            )) : <li data-level="ok"><AetherIcon name="status-ok" /><span>No issues found. Checks cover duplicate designators, voltage and type mismatches on a net, supply-to-ground shorts and broken wires — not a full electrical simulation.</span></li>}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+
+  // ── Components workspace: design a board once, reuse it in any wiring diagram. ──
+  const editing = editingId ? boards.find((b) => b.id === editingId) ?? d.boards[editingId] : undefined;
+  const source = !editing ? null : userBoards.some((b) => b.id === editing.id) ? "user" : BUILT_IN.some((b) => b.id === editing.id) ? "builtin" : "document";
+  const updateBoard = (next: BoardDef) => {
+    if (source === "builtin") {
+      // Built-ins stay as shipped; the first edit makes your own copy.
+      const copy = { ...next, id: uid("user-"), category: "My boards", name: next.name === editing!.name ? `${next.name} (custom)` : next.name };
+      setUserBoards(saveUserBoard(copy));
+      setEditingId(copy.id);
+      notice(`Saved as ${copy.name} in My boards. The built-in board is unchanged.`);
+      return;
+    }
+    if (source === "user") setUserBoards(saveUserBoard(next));
+    if (d.boards[next.id]) onChange(applyBoard(d, next));
+  };
+  const componentTools: { id: string; label: string; tools: WiringTool[] }[] = [
+    { id: "board", label: "Board", tools: [
+      { id: "component:new", label: "New board", icon: "plus" },
+      { id: "component:duplicate", label: "Duplicate", icon: "duplicate", disabled: !editing },
+      { id: "component:delete", label: "Delete", icon: "delete", disabled: source !== "user" },
+    ] },
+    { id: "use", label: "Use", tools: [
+      { id: "component:place", label: "Place in wiring", icon: "link", disabled: !editing },
+      { id: "component:save", label: "Save to My boards", icon: "save", disabled: source !== "document" },
+    ] },
+  ];
+  const componentCommand = (id: string) => {
+    if (id === "component:new") newBoard();
+    else if (id === "component:duplicate" && editing) {
+      const copy = { ...editing, id: uid("user-"), name: `${editing.name} copy`, category: editing.category === "This document" ? "My boards" : editing.category };
+      setUserBoards(saveUserBoard(copy)); setEditingId(copy.id);
+    } else if (id === "component:delete" && editing && source === "user") { setUserBoards(deleteUserBoard(editing.id)); setEditingId(null); }
+    else if (id === "component:place" && editing) { openWorkspace("wiring"); place(editing); }
+    else if (id === "component:save" && editing) { setUserBoards(saveUserBoard({ ...editing, category: "My boards" })); notice(`${editing.name} saved to My boards.`); }
+    else return false;
+    return true;
+  };
+  const componentLibrary = <BoardLibrary boards={boards} userIDs={new Set(userBoards.map((b) => b.id))} selectedId={editingId ?? undefined}
+    onPlace={(b) => setEditingId(b.id)} onNew={newBoard} onEdit={(b) => setEditingId(b.id)} onDelete={(b) => { setUserBoards(deleteUserBoard(b.id)); if (b.id === editingId) setEditingId(null); }}
+    placeHint="Open this board" />;
+  const componentEditor = <ComponentEditor board={editing} source={source} theme={t} onChange={updateBoard} onNew={newBoard} />;
+  const componentProperties = <ComponentProperties board={editing} source={source} onChange={updateBoard} />;
+
+  return {
+    canvas, objects, library, properties, reports, tools, selected,
+    command: (id: string) => (id.startsWith("component:") ? componentCommand(id) : command(id)),
+    componentTools, componentLibrary, componentEditor, componentProperties,
+  };
+}
+
+function BoardLibrary({ boards, userIDs, onPlace, onNew, onEdit, onDelete, selectedId, placeHint = "Place on the sheet, or drag it there" }: {
+  boards: BoardDef[]; userIDs: Set<string>; onPlace: (b: BoardDef) => void; onNew: () => void; onEdit: (b: BoardDef) => void; onDelete: (b: BoardDef) => void;
+  selectedId?: string; placeHint?: string;
+}) {
+  const [q, setQ] = useState("");
+  const shown = boards.filter((b) => `${b.name} ${b.partNumber ?? ""} ${b.category}`.toLowerCase().includes(q.toLowerCase()));
+  const groups = new Map<string, BoardDef[]>();
+  for (const b of shown) { const k = userIDs.has(b.id) ? "My boards" : b.category; groups.set(k, [...(groups.get(k) ?? []), b]); }
+  return (
+    <div className="io-inspector io-board-library">
+      <div className="io-board-library-head">
+        <SearchField ariaLabel="Search boards" placeholder="Search boards" value={q} onQueryChange={setQ} delayMilliseconds={0} />
+        <Button onClick={onNew}><AetherIcon name="plus" /> New board</Button>
+      </div>
+      {[...groups].map(([group, list]) => (
+        <section key={group}>
+          <h4>{group}</h4>
+          {list.map((b) => (
+            <div key={b.id} className="io-board-item" draggable data-selected={b.id === selectedId || undefined}
+              onDragStart={(e) => { e.dataTransfer.setData("application/x-aether-board", b.id); e.dataTransfer.effectAllowed = "copy"; }}>
+              <button type="button" className="io-board-place" onClick={() => onPlace(b)} title={placeHint}>
+                <BoardThumb b={b} />
+                <span><strong>{b.name}</strong><small>{b.partNumber ? `${b.partNumber} · ` : ""}{b.pins.length} pins</small></span>
+              </button>
+              <button type="button" className="io-board-icon" aria-label={`Edit ${b.name}`} title={userIDs.has(b.id) ? "Edit in Components" : "Open in Components (edits save as your copy)"} onClick={() => onEdit(b)}><AetherIcon name="pencil" /></button>
+              {userIDs.has(b.id) && <button type="button" className="io-board-icon" aria-label={`Delete ${b.name}`} onClick={() => onDelete(b)}><AetherIcon name="delete" /></button>}
+            </div>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function BoardThumb({ b }: { b: BoardDef }) {
+  const d: Diagram = { ...emptyDiagram("letter"), boards: { [b.id]: b }, devices: [{ id: "thumb", board: b.id, tag: "", x: 0, y: 0 }] };
+  return (
+    <span className="io-board-thumb" style={{ borderColor: categoryColor(b.category) }} aria-hidden>
+      <DiagramSvg diagram={d} theme={themeById("grid")} bare viewBox={`-12 -8 ${b.width + 24} ${b.height + 16}`} width={44} height={36} />
+    </span>
+  );
+}
+
+function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
+  d: Diagram; selected: ReadonlySet<string>; onChange: (d: Diagram) => void; onEditBoard: (b: BoardDef) => void; onSaveBoard: (b: BoardDef) => void;
+}) {
+  const ids = [...selected];
+  const device = ids.length === 1 ? d.devices.find((v) => v.id === ids[0]) : undefined;
+  const wire = ids.length === 1 ? d.wires.find((w) => w.id === ids[0]) : undefined;
+  const frame = ids.length === 1 ? d.frames.find((f) => f.id === ids[0]) : undefined;
+  const note = ids.length === 1 ? d.notes.find((n) => n.id === ids[0]) : undefined;
+  const set = <K extends "devices" | "wires" | "frames" | "notes">(key: K, id: string, patch: Partial<Diagram[K][number]>) =>
+    onChange({ ...d, [key]: (d[key] as { id: string }[]).map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+
+  if (device) {
+    const b = d.boards[device.board];
+    return (
+      <Inspector>
+        <InspectorSection title={`${device.tag} · ${b?.name ?? "Missing board"}`}>
+          <FieldRow label="Designator"><TextField aria-label="Designator" value={device.tag} onChange={(e) => set("devices", device.id, { tag: e.target.value })} /></FieldRow>
+          <FieldRow label="Title"><TextField aria-label="Title" placeholder={b?.name} value={device.title ?? ""} onChange={(e) => set("devices", device.id, { title: e.target.value || undefined })} /></FieldRow>
+          <FieldRow label="Note"><TextField aria-label="Note" placeholder="Shown under the device" value={device.note ?? ""} onChange={(e) => set("devices", device.id, { note: e.target.value || undefined })} /></FieldRow>
+        </InspectorSection>
+        {b && b.style === "block" && <InspectorSection title="View">
+          <SegmentedControl ariaLabel="Device view" value={device.view ?? "sheet"}
+            options={[{ id: "sheet", label: "Sheet" }, ...DEVICE_VIEWS.map((v) => ({ id: v.id, label: v.label }))]}
+            onChange={(id) => set("devices", device.id, { view: id === "sheet" ? undefined : (id as DeviceView) })} />
+          <p className="io-wiring-help">{device.view ? DEVICE_VIEWS.find((v) => v.id === device.view)?.hint : `Follows the sheet default (${DEVICE_VIEWS.find((v) => v.id === (d.sheet.deviceView ?? "block"))?.label}).`} Wires stay on their pins.</p>
+        </InspectorSection>}
+        {b && b.style === "block" && <DeviceIO d={d} deviceId={device.id} board={b} onChange={onChange} onSaveBoard={onSaveBoard} onEditBoard={onEditBoard} />}
+        {b && b.style !== "block" && <InspectorSection title="Symbol">
+          <p className="io-wiring-help">Standard {b.name.toLowerCase()} symbol · {b.pins.length} terminal{b.pins.length === 1 ? "" : "s"}.</p>
+        </InspectorSection>}
+      </Inspector>
+    );
+  }
+  if (wire) {
+    return (
+      <Inspector>
+        <InspectorSection title={`${wireNumber(d, wire.id)} · wire`}>
+          <p className="io-wiring-help">{describePin(d, wire.from)} → {describePin(d, wire.to)}</p>
+          <FieldRow label="Tags">
+            <div className="io-wiring-tags">
+              {TAGS.map((tag) => (
+                <Checkbox key={tag.id} label={tag.label} checked={wire.tags.includes(tag.id)}
+                  onChange={(e) => set("wires", wire.id, { tags: e.target.checked ? [...wire.tags, tag.id] : wire.tags.filter((x) => x !== tag.id) })} />
+              ))}
+            </div>
+          </FieldRow>
+          <FieldRow label="Wire colour">
+            <SelectField aria-label="Wire colour" value={wire.color ?? ""} options={[{ value: "", label: "Ink (theme)" }, ...WIRE_COLORS.map((c) => ({ value: c.id, label: c.label }))]}
+              onChange={(e) => set("wires", wire.id, { color: e.target.value || undefined })} />
+          </FieldRow>
+          <FieldRow label="Gauge"><TextField aria-label="Gauge" placeholder="e.g. 18 AWG" value={wire.gauge ?? ""} onChange={(e) => set("wires", wire.id, { gauge: e.target.value || undefined })} /></FieldRow>
+          <Checkbox label="Draw as reference (labelled break instead of a full run)" checked={!!wire.reference} onChange={(e) => set("wires", wire.id, { reference: e.target.checked || undefined })} />
+          <Checkbox label="Planned — dotted until wired and verified" checked={!!wire.planned} onChange={(e) => set("wires", wire.id, { planned: e.target.checked || undefined })} />
+          {wire.mid !== undefined && <InspectorActions><Button onClick={() => set("wires", wire.id, { mid: undefined })}>Reset route</Button></InspectorActions>}
+        </InspectorSection>
+      </Inspector>
+    );
+  }
+  if (frame) return (
+    <Inspector><InspectorSection title="Group box">
+      <FieldRow label="Label"><TextField aria-label="Group label" value={frame.label} onChange={(e) => set("frames", frame.id, { label: e.target.value })} /></FieldRow>
+      <p className="io-wiring-help">Moving the box moves the devices inside it. Drag the corner handle to resize.</p>
+    </InspectorSection></Inspector>
+  );
+  if (note) return (
+    <Inspector><InspectorSection title="Text">
+      <FieldRow label="Text"><textarea className="io-wiring-textarea" aria-label="Text" rows={4} value={note.text} onChange={(e) => set("notes", note.id, { text: e.target.value })} /></FieldRow>
+      <FieldRow label="Size"><NumberField aria-label="Text size" value={note.size} min={6} max={72} unit="pt" onValueChange={(v) => v && set("notes", note.id, { size: v })} /></FieldRow>
+    </InspectorSection></Inspector>
+  );
+  const tb = d.sheet.title;
+  const setTitle = (patch: Partial<typeof tb>) => onChange({ ...d, sheet: { ...d.sheet, title: { ...tb, ...patch } } });
+  return (
+    <Inspector>
+      {ids.length > 1 && <InspectorSection title={`${ids.length} selected`}><p className="io-wiring-help">Drag any of them to move together. Delete removes them and their wires.</p></InspectorSection>}
+      <InspectorSection title="Sheet">
+        <FieldRow label="Background">
+          <SelectField aria-label="Background theme" value={d.sheet.theme ?? "grid"} options={THEMES.map((x) => ({ value: x.id, label: x.label }))}
+            onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, theme: e.target.value } })} />
+        </FieldRow>
+        <FieldRow label="Size">
+          <SelectField aria-label="Sheet size" value={d.sheet.size} options={Object.entries(SHEETS).map(([value, s]) => ({ value, label: s.label }))}
+            onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, size: e.target.value as SheetSize } })} />
+        </FieldRow>
+        <FieldRow label="Device view">
+          <SelectField aria-label="Default device view" value={d.sheet.deviceView ?? "block"} options={DEVICE_VIEWS.map((v) => ({ value: v.id, label: v.label }))}
+            onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, deviceView: e.target.value as DeviceView } })} />
+        </FieldRow>
+        <p className="io-wiring-help">Exports and prints always use Paper so they stay clean vector line work. A device can override the default view in its own properties.</p>
+      </InspectorSection>
+      <InspectorSection title="Title block">
+        {([["company", "Company"], ["title", "Title"], ["drawing", "Drawing no."], ["revision", "Revision"], ["designedBy", "Designed by"], ["approvedBy", "Approved by"], ["date", "Date"], ["sheet", "Sheet"]] as const).map(([k, label]) => (
+          <FieldRow key={k} label={label}><TextField aria-label={label} value={tb[k]} onChange={(e) => setTitle({ [k]: e.target.value })} /></FieldRow>
+        ))}
+      </InspectorSection>
+    </Inspector>
+  );
+}
+
+const GLYPHS: { value: Glyph | ""; label: string }[] = [
+  { value: "", label: "None" }, { value: "board", label: "Board" }, { value: "relay", label: "Relay" },
+  { value: "sensor", label: "Sensor" }, { value: "supply", label: "Power supply" }, { value: "stacklight", label: "Stack light" },
+];
+
+/** Centre of the Components workspace: the IO list beside live previews of every device view. */
+function ComponentEditor({ board, source, theme: t, onChange, onNew }: {
+  board?: BoardDef; source: string | null; theme: ReturnType<typeof themeById>; onChange: (b: BoardDef) => void; onNew: () => void;
+}) {
+  if (!board) return (
+    <div className="io-component-empty">
+      <AetherIcon name="cpu" />
+      <h3>Design a board once, use it everywhere</h3>
+      <p>Pick a board from the library to edit it, or start a new one. Boards you save appear in the Boards panel of every wiring diagram.</p>
+      <Button primary onClick={onNew}><AetherIcon name="plus" /> New board</Button>
+    </div>
+  );
+  if (board.style !== "block") return <div className="io-component-empty"><h3>{board.name}</h3><p>Standard symbols have fixed terminals and cannot be edited.</p></div>;
+  const meta = { id: board.id, name: board.name, category: board.category, partNumber: board.partNumber, width: board.width, glyph: board.glyph };
+  return (
+    <div className="io-component-editor">
+      <section className="io-component-io">
+        <header>
+          <h2>{board.name}</h2>
+          <span className="io-wiring-badge" data-tone={source === "builtin" ? "warn" : "ok"}>{source === "builtin" ? "Built-in · edits save as your copy" : source === "user" ? "My boards · saved" : "This document"}</span>
+        </header>
+        <PinTable rows={rowsFrom(board)} onChange={(rows) => onChange(layoutBoard(meta, rows))} />
+      </section>
+      <section className="io-component-views" aria-label="Device views">
+        {DEVICE_VIEWS.map((v) => <ViewPreview key={v.id} board={board} view={v.id} label={v.label} hint={v.hint} theme={t} />)}
+      </section>
+    </div>
+  );
+}
+
+function ViewPreview({ board, view, label, hint, theme: t }: { board: BoardDef; view: DeviceView; label: string; hint: string; theme: ReturnType<typeof themeById> }) {
+  const s = deviceShape(board, view);
+  const pad = 14, top = view === "schematic" ? 34 : 8;
+  const w = s.w + 2 * (s.reach + pad), h = s.h + top + pad + (view === "schematic" ? 0 : 16);
+  const d: Diagram = { ...emptyDiagram("letter"), boards: { [board.id]: board }, devices: [{ id: "v", board: board.id, tag: "A1", x: s.reach + pad, y: top, view }] };
+  return (
+    <figure className="io-view-card">
+      <figcaption><strong>{label}</strong><span>{hint}</span></figcaption>
+      <div style={{ background: t.sheet ?? t.bg }}>
+        <DiagramSvg diagram={d} theme={t} bare viewBox={`0 0 ${w} ${h}`} width="100%" height={Math.min(420, h)} />
+      </div>
+    </figure>
+  );
+}
+
+function ComponentProperties({ board, source, onChange }: { board?: BoardDef; source: string | null; onChange: (b: BoardDef) => void }) {
+  if (!board || board.style !== "block") return <Inspector><InspectorSection title="Board"><p className="io-wiring-help">Select a board in the library.</p></InspectorSection></Inspector>;
+  const meta = { id: board.id, name: board.name, category: board.category, partNumber: board.partNumber, width: board.width, glyph: board.glyph };
+  const relayout = (patch: Partial<typeof meta>) => onChange(layoutBoard({ ...meta, ...patch }, rowsFrom(board)));
+  return (
+    <Inspector>
+      <InspectorSection title="Board">
+        <FieldRow label="Name"><TextField aria-label="Board name" value={board.name} onChange={(e) => onChange({ ...board, name: e.target.value })} /></FieldRow>
+        <FieldRow label="Part number"><TextField aria-label="Part number" value={board.partNumber ?? ""} onChange={(e) => onChange({ ...board, partNumber: e.target.value || undefined })} /></FieldRow>
+        <FieldRow label="Category"><TextField aria-label="Category" value={board.category} onChange={(e) => onChange({ ...board, category: e.target.value })} /></FieldRow>
+        <FieldRow label="Width"><NumberField aria-label="Board width" value={board.width} min={80} max={600} step={10} unit="px" onValueChange={(v) => v && relayout({ width: v })} /></FieldRow>
+        <FieldRow label="Symbol inside"><SelectField aria-label="Symbol inside" value={board.glyph ?? ""} options={GLYPHS} onChange={(e) => relayout({ glyph: (e.target.value || undefined) as Glyph | undefined })} /></FieldRow>
+      </InspectorSection>
+      <InspectorSection title="Where it lives">
+        <p className="io-wiring-help">{source === "user" ? "My boards (this browser). Every wiring diagram can place it from the Boards panel; edits update devices already using it in the open document." : source === "builtin" ? "Built-in library. Your first edit saves a copy to My boards." : "Only in this document. Use Save to My boards to reuse it elsewhere."}</p>
+      </InspectorSection>
+    </Inspector>
+  );
+}
+/** IO list for the selected device: edit the table and the board re-lays itself out on the sheet. */
+function DeviceIO({ d, deviceId, board, onChange, onSaveBoard, onEditBoard }: {
+  d: Diagram; deviceId: string; board: BoardDef; onChange: (d: Diagram) => void; onSaveBoard: (b: BoardDef) => void; onEditBoard: (b: BoardDef) => void;
+}) {
+  const builtIn = BUILT_IN.some((b) => b.id === board.id);
+  const users = d.devices.filter((v) => v.board === board.id).length;
+  const wired = new Set(d.wires.flatMap((w) => [w.from, w.to]).map(splitKey).filter((k) => k.device === deviceId).map((k) => k.pin));
+  const apply = (next: BoardDef) => {
+    // A built-in board is never edited in place: this device gets its own copy.
+    if (builtIn) {
+      const copy = { ...next, id: uid(`${board.id}~`), category: "This document" };
+      onChange(applyBoard({ ...d, devices: d.devices.map((v) => (v.id === deviceId ? { ...v, board: copy.id } : v)) }, copy));
+    } else onChange(applyBoard(d, next));
+  };
+  const meta = { id: board.id, name: board.name, category: board.category, partNumber: board.partNumber, width: board.width, glyph: board.glyph };
+  return (
+    <InspectorSection title={`IO list · ${board.pins.length} pins`}>
+      <p className="io-wiring-help">
+        {builtIn ? "Built-in board: your first edit makes a copy for this device." : users > 1 ? `Shared by ${users} devices in this document — edits apply to all of them.` : `${board.name}${board.partNumber ? ` · ${board.partNumber}` : ""}`}
+      </p>
+      <FieldRow label="Board name"><TextField aria-label="Board name" value={board.name} onChange={(e) => apply({ ...board, name: e.target.value })} /></FieldRow>
+      <FieldRow label="Width"><NumberField aria-label="Board width" value={board.width} min={80} max={600} step={10} unit="px" onValueChange={(v) => v && apply(layoutBoard({ ...meta, width: v }, rowsFrom(board)))} /></FieldRow>
+      <PinTable compact rows={rowsFrom(board)} connected={wired} onChange={(rows) => apply(layoutBoard(meta, rows))} />
+      <InspectorActions>
+        <Button onClick={() => onSaveBoard({ ...board, category: board.category === "This document" ? "My boards" : board.category })}><AetherIcon name="save" /> Save to My boards</Button>
+        <Button onClick={() => onEditBoard(board)}><AetherIcon name="expand-vertical" /> Open full editor</Button>
+      </InspectorActions>
+    </InspectorSection>
+  );
+}
