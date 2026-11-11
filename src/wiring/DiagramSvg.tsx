@@ -73,7 +73,7 @@ export function DiagramSvg({ diagram: d, theme: t, view = {}, width, height, chi
   const sheet = sheetBounds(d);
   const infinite = d.sheet.size === "infinite";
   const routes = routeAll(d);
-  const hopMap = hops(routes);
+  const hopMap = hops(routes, t.radius);
   const netOf = nets(d);
   const wireById = new Map(d.wires.map((w) => [w.id, w]));
   const dimWire = (id: string) => {

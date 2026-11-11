@@ -172,8 +172,16 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
   const set = (patch: Partial<Pcb>) => onChange({ ...pcb, ...patch });
   const setZone = (patch: Partial<Zone>) => set({ zones: zones.map((z) => (z.id === selected ? { ...z, ...patch } : z)) });
   const setText = (patch: Partial<SilkText>) => set({ texts: texts.map((t) => (t.id === selected ? { ...t, ...patch } : t)) });
+  // Short tabs instead of one long scroll: the selection, the board, the rules.
   const properties = (
     <Inspector>
+      {!zone && !text && (
+        <InspectorSection title={selected && pcb.parts.some((p) => p.id === selected) ? pcb.parts.find((p) => p.id === selected)!.ref : "Nothing selected"}>
+          <p className="io-wiring-help">{selected && pcb.parts.some((p) => p.id === selected)
+            ? `${partBody(schematic, pcb.parts.find((p) => p.id === selected)!)?.footprint.name ?? ""} · ${pcb.parts.find((p) => p.id === selected)!.side === "bottom" ? "bottom side" : "top side"}. Drag to move, R rotates, F flips to the other side.`
+            : "Select a footprint, pour or silkscreen text to edit it here. The board and design rules have their own tabs."}</p>
+        </InspectorSection>
+      )}
       {zone && (
         <InspectorSection title="Copper pour">
           <FieldRow label="Net">
@@ -199,6 +207,10 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
           <InspectorActions><Button onClick={removeSelected}><AetherIcon name="delete" /> Delete text</Button></InspectorActions>
         </InspectorSection>
       )}
+    </Inspector>
+  );
+  const boardPane = (
+    <Inspector>
       <InspectorSection title="Board">
         <FieldRow label="Width"><NumberField aria-label="Board width" value={pcb.board.w} min={5} max={500} step={1} unit="mm" onValueChange={(v) => v && set({ board: { ...pcb.board, w: v } })} /></FieldRow>
         <FieldRow label="Height"><NumberField aria-label="Board height" value={pcb.board.h} min={5} max={500} step={1} unit="mm" onValueChange={(v) => v && set({ board: { ...pcb.board, h: v } })} /></FieldRow>
@@ -209,6 +221,10 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
         <Checkbox label="Print reference designators" checked={pcb.showRefs !== false} onChange={(e) => set({ showRefs: e.target.checked })} />
         <p className="io-wiring-help">Footprint outlines and designators print on the top silkscreen. Add your own text, logos-as-text or revision marks with Text.</p>
       </InspectorSection>
+    </Inspector>
+  );
+  const rulesPane = (
+    <Inspector>
       <InspectorSection title="Design rules">
         <FieldRow label="Track width"><NumberField aria-label="Track width" value={pcb.rules.track} min={0.1} max={5} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, track: v } })} /></FieldRow>
         <FieldRow label="Clearance"><NumberField aria-label="Clearance" value={pcb.rules.clearance} min={0.1} max={2} step={0.05} unit="mm" onValueChange={(v) => v && set({ rules: { ...pcb.rules, clearance: v } })} /></FieldRow>
@@ -242,7 +258,7 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       </div>
     </div>
   );
-  return { canvas, objects, properties, reports, tools, viewTools, command };
+  return { canvas, objects, properties, boardPane, rulesPane, reports, tools, viewTools, command };
 }
 
 function Finding({ v, onSelect }: { v: Violation; onSelect: () => void }) {

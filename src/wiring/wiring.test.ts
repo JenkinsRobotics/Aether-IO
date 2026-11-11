@@ -291,3 +291,33 @@ test("jump traces: drawn in full by default, as stubs only when the sheet asks",
   expect(routeAll(d)).toHaveLength(d.wires.length); // every trace routed
   expect(routeAll({ ...d, sheet: { ...d.sheet, jumps: true } })).toHaveLength(d.wires.length - marked);
 });
+
+test("dragging any run reshapes the wire, keeps it square and follows the devices", async () => {
+  const { dragSegment, editableRoute, hops: hopsOf } = await import("./route");
+  let d = addDevice(emptyDiagram(), plc, 100, 100);
+  d = addDevice(d, lamp, 500, 300);
+  const [a, b] = d.devices;
+  d = connect(d, `${a.id}:r4`, `${b.id}:1`);
+  const pts = editableRoute(d, d.wires[0].id); // pin, stub end, …, stub end, pin
+  expect(pts).toHaveLength(6);
+  const square = (ps: { x: number; y: number }[]) => ps.every((p, i) => !i || p.x === ps[i - 1].x || p.y === ps[i - 1].y);
+  // Drag the run leaving the start stub (horizontal) down: the stub stays, an elbow joins it.
+  expect(pts[1].y).toBe(pts[2].y);
+  const path = dragSegment(pts, 1, pts[1].y + 60);
+  d = { ...d, wires: d.wires.map((w) => ({ ...w, path })) };
+  const shaped = routeAll(d)[0].points;
+  expect(shaped[0]).toEqual(pts[0]);
+  expect(shaped.at(-1)).toEqual(pts.at(-1));
+  expect(square(shaped)).toBe(true);
+  expect(shaped.some((p) => p.y === pts[1].y + 60)).toBe(true);
+  // Move the lamp: the wire still reaches it, still square.
+  d = moveDevices(d, new Set([b.id]), 40, 20);
+  const moved = routeAll(d)[0].points;
+  const end = endpointOf(d, `${b.id}:1`)!;
+  expect([moved.at(-1)!.x, moved.at(-1)!.y]).toEqual([end.x, end.y]);
+  expect(square(moved)).toBe(true);
+  // No hop inside a rounded corner: crossings that close to a bend just cross.
+  const h = hopsOf([{ id: "h", points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] }, { id: "v", points: [{ x: 96, y: 0 }, { x: 96, y: 100 }] }], 10);
+  expect(h.size).toBe(0);
+  expect(hopsOf([{ id: "h", points: [{ x: 0, y: 50 }, { x: 100, y: 50 }] }, { id: "v", points: [{ x: 50, y: 0 }, { x: 50, y: 100 }] }], 10).get("h")!.get(0)).toEqual([50]);
+});

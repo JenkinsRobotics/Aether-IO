@@ -415,18 +415,23 @@ export default function App() {
           if (persistence.file?.writable === false || !Number.isInteger(index) || index < 0 || index >= states.length) return;
           setHistory(states.slice(0, index)); setProject(states[index]); setFuture(states.slice(index + 1)); setSelected('');
         }}/> }), { advisor: "agent" })}
-        rightPanels={pcbOn ? [{ id: "properties", title: "Properties", icon: <AetherIcon name="settings" />, content: pcbWs.properties }] : [
-          componentsOn
-            ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.componentLibrary }
-            : wiringOn
-            ? { id: "library", title: "Boards", icon: <AetherIcon name="cpu"/>, content: wiring.library }
-            : { id: "library", title: "Components", icon: <AetherIcon name="plus"/>, content: library },
-          {
-            id: "properties",
-            title: "Properties",
-            icon: <AetherIcon name="settings" />,
-            content: componentsOn ? wiring.componentProperties : wiringOn ? wiring.properties : properties,
-          },
+        rightPanels={pcbOn ? [
+          { id: "properties", title: "Selection", icon: <AetherIcon name="settings" />, content: pcbWs.properties },
+          { id: "board", title: "Board", icon: <AetherIcon name="rectangle" />, content: pcbWs.boardPane },
+          { id: "rules", title: "Design rules", icon: <AetherIcon name="spline" />, content: pcbWs.rulesPane },
+        ] : componentsOn ? [
+          { id: "properties", title: "Board", icon: <AetherIcon name="settings" />, content: wiring.componentProperties },
+          { id: "part", title: "Part data", icon: <AetherIcon name="tag" />, content: wiring.componentPart },
+          { id: "library", title: "Boards", icon: <AetherIcon name="cpu" />, content: wiring.componentLibrary },
+        ] : wiringOn ? [
+          { id: "properties", title: "Properties", icon: <AetherIcon name="settings" />, content: wiring.properties },
+          { id: "io", title: "IO list", icon: <AetherIcon name="list-numbered" />, content: wiring.ioList },
+          { id: "sheet", title: "Sheet", icon: <AetherIcon name="rectangle" />, content: wiring.sheetPane },
+          { id: "title", title: "Title block", icon: <AetherIcon name="document-text" />, content: wiring.titlePane },
+          { id: "library", title: "Boards", icon: <AetherIcon name="cpu" />, content: wiring.library },
+        ] : [
+          { id: "properties", title: "Properties", icon: <AetherIcon name="settings" />, content: properties },
+          { id: "library", title: "Components", icon: <AetherIcon name="plus" />, content: library },
         ]}
 
       >

@@ -82,6 +82,7 @@ function wirePatch(args: Arguments): Partial<Wire> {
     ...opt(args, "line", (v) => (v ? (v as LineKind) : undefined)), ...opt(args, "arrow", (v) => (v ? true : undefined)),
     ...opt(args, "planned", (v) => (v ? true : undefined)), ...opt(args, "reference", (v) => (v ? true : undefined)),
     ...opt(args, "gauge", (v) => (v ? String(v) : undefined)),
+    ...(args.reset_route ? { path: undefined, mid: undefined } : {}),
   } as Partial<Wire>;
 }
 const page = <T,>(items: T[], args: Arguments, describe: (x: T) => unknown) => {

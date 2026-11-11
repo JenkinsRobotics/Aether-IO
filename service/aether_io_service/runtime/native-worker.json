@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "io",
   "entry": "runner.mjs",
-  "sha256": "fc6365e5d5432570bd9149cdd24a290f3663f2d9a6781e3385963d7f6f8ea01b",
+  "sha256": "a352d2b13d50429408cd89776ef1beb0c10c8d5556d8bbbab789279cee1274ad",
   "commands": [
     {
       "id": "io.document.inspect",
@@ -603,7 +603,7 @@
     {
       "id": "io.wire.update",
       "title": "Update wire",
-      "description": "Change a wire's tags, line type, flow arrow, colour, gauge, planned or reference (off-page stub) flags. Undoable.",
+      "description": "Change a wire's tags, line type, flow arrow, colour, gauge, planned or reference (off-page stub) flags. reset_route drops a hand-shaped route. Undoable.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -669,6 +669,9 @@
             "type": "boolean"
           },
           "reference": {
+            "type": "boolean"
+          },
+          "reset_route": {
             "type": "boolean"
           }
         },

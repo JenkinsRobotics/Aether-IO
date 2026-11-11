@@ -83,6 +83,8 @@ export interface Wire {
   gauge?: string;
   /** Position of the movable middle segment (x for horizontal runs, y for vertical). */
   mid?: number;
+  /** A hand-shaped route: the bend points between the two pin stubs (sheet units). */
+  path?: { x: number; y: number }[];
   /** A jump trace: drawn as two labelled stubs instead of a full run when the sheet shows jump traces. */
   reference?: boolean;
   /** Drawn dotted: designed but not yet wired or verified on the bench. */

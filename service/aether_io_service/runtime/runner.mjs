@@ -599,7 +599,7 @@ const catalogText = `[
  {
   "id": "io.wire.update",
   "title": "Update wire",
-  "description": "Change a wire's tags, line type, flow arrow, colour, gauge, planned or reference (off-page stub) flags. Undoable.",
+  "description": "Change a wire's tags, line type, flow arrow, colour, gauge, planned or reference (off-page stub) flags. reset_route drops a hand-shaped route. Undoable.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -665,6 +665,9 @@ const catalogText = `[
      "type": "boolean"
     },
     "reference": {
+     "type": "boolean"
+    },
+    "reset_route": {
      "type": "boolean"
     }
    },
@@ -2409,7 +2412,8 @@ function wirePatch(args) {
     ...opt(args, "arrow", (v) => v ? true : void 0),
     ...opt(args, "planned", (v) => v ? true : void 0),
     ...opt(args, "reference", (v) => v ? true : void 0),
-    ...opt(args, "gauge", (v) => v ? String(v) : void 0)
+    ...opt(args, "gauge", (v) => v ? String(v) : void 0),
+    ...args.reset_route ? { path: void 0, mid: void 0 } : {}
   };
 }
 const page = (items, args, describe) => {

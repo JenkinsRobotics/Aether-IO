@@ -84,6 +84,16 @@ number from 100; any wire number can be edited.
 full; the view tray's jump-trace toggle (a sheet setting, so prints and exports follow it)
 draws marked wires as labelled "→ M1, M2…" stubs instead, grouped per pin.
 
+**Wire editing.** Press on any run of a wire and drag to move it sideways; a selected wire
+shows a handle on every movable run. The pin stubs stay put and square elbows rejoin them,
+including after the devices move. Reset route returns to the automatic route. Hop-overs keep
+clear of rounded corners, so crossings near a bend no longer draw a loop.
+
+**Panels.** The right side uses short tabs rather than one long scroll: Properties, IO list,
+Sheet, Title block and Boards on drawing sheets; Board, Part data and Boards in Components;
+Selection, Board and Design rules on the PCB. Ribbon placement follows the layout preset, as
+in Aether CAD: floating by default, and docking the ribbon docks the panels.
+
 **Agent, CLI and MCP (new).** One command API with 19 commands (inspect, checks, design review, netlist
 export, devices, wires, sheets, PCB sync/board/place/track/pour/text) drives the in-app
 Aether Agent (Studio's provider connection; each command is one undo step; Ask/Plan get the

@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
   AetherIcon, Button, Checkbox, DataTable, FieldRow, Inspector, InspectorActions, InspectorSection,
-  NumberField, SearchField, SegmentedControl, SelectField, TextField, TreePanel, type AetherIconName,
+  NumberField, SearchField, SelectField, TextField, TreePanel, type AetherIconName,
 } from "@aether/ui";
 import { WiringCanvas } from "./WiringCanvas";
 import { PinTable } from "./PinTable";
@@ -181,9 +181,11 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     onNew={newBoard} onEdit={editBoard}
     onDelete={(b) => boardLibrary.drop(b.id)} />;
 
-  const properties = <WiringProperties d={d} selected={selected} onChange={onChange}
+  // The right side is split into short tabs rather than one long scroll.
+  const pane = (which: Pane) => <WiringProperties pane={which} d={d} selected={selected} onChange={onChange}
     onSaveBoard={(b) => { boardLibrary.put(b); notice(`${b.name} saved to My boards — reuse it from the Boards panel.`); }}
     onEditBoard={editBoard} />;
+  const properties = pane("item"), ioList = pane("io"), sheetPane = pane("sheet"), titlePane = pane("title");
 
   const reports = (
     <div className="io-wiring-reports">
@@ -284,13 +286,14 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     onPlace={(b) => setEditingId(b.id)} onNew={newBoard} onEdit={(b) => setEditingId(b.id)} onDelete={(b) => { boardLibrary.drop(b.id); if (b.id === editingId) setEditingId(null); }}
     placeHint="Open this board" />;
   const componentEditor = <ComponentEditor board={editing} source={source} theme={t} onChange={updateBoard} onNew={newBoard} />;
-  const componentProperties = <ComponentProperties board={editing} source={source} onChange={updateBoard}
-    libraryHome={boardLibrary.where === "file" ? `${LIBRARY_FILE} in My files` : boardLibrary.where === "loading" ? "My boards (opening…)" : "this browser (no Studio or local folder connected)"} />;
+  const libraryHome = boardLibrary.where === "file" ? `${LIBRARY_FILE} in My files` : boardLibrary.where === "loading" ? "My boards (opening…)" : "this browser (no Studio or local folder connected)";
+  const componentProperties = <ComponentProperties pane="board" board={editing} source={source} onChange={updateBoard} libraryHome={libraryHome} />;
+  const componentPart = <ComponentProperties pane="part" board={editing} source={source} onChange={updateBoard} libraryHome={libraryHome} />;
 
   return {
-    canvas, objects, library, properties, reports, tools, viewTools, selected,
+    canvas, objects, library, properties, ioList, sheetPane, titlePane, reports, tools, viewTools, selected,
     command: (id: string) => (id.startsWith("component:") ? componentCommand(id) : command(id)),
-    componentTools, componentLibrary, componentEditor, componentProperties,
+    componentTools, componentLibrary, componentEditor, componentProperties, componentPart,
   };
 }
 
@@ -337,8 +340,11 @@ function BoardThumb({ b }: { b: BoardDef }) {
   );
 }
 
-function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
-  d: Diagram; selected: ReadonlySet<string>; onChange: (d: Diagram) => void; onEditBoard: (b: BoardDef) => void; onSaveBoard: (b: BoardDef) => void;
+type Pane = "item" | "io" | "sheet" | "title";
+const Hint = ({ title, text }: { title: string; text: string }) => <Inspector><InspectorSection title={title}><p className="io-wiring-help">{text}</p></InspectorSection></Inspector>;
+
+function WiringProperties({ pane, d, selected, onChange, onEditBoard, onSaveBoard }: {
+  pane: Pane; d: Diagram; selected: ReadonlySet<string>; onChange: (d: Diagram) => void; onEditBoard: (b: BoardDef) => void; onSaveBoard: (b: BoardDef) => void;
 }) {
   const ids = [...selected];
   const device = ids.length === 1 ? d.devices.find((v) => v.id === ids[0]) : undefined;
@@ -348,6 +354,37 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
   const set = <K extends "devices" | "wires" | "frames" | "notes">(key: K, id: string, patch: Partial<Diagram[K][number]>) =>
     onChange({ ...d, [key]: (d[key] as { id: string }[]).map((x) => (x.id === id ? { ...x, ...patch } : x)) });
 
+  const tb = d.sheet.title;
+  const setTitle = (patch: Partial<typeof tb>) => onChange({ ...d, sheet: { ...d.sheet, title: { ...tb, ...patch } } });
+  if (pane === "io") {
+    const b = device && d.boards[device.board];
+    if (device && b?.style === "block") return <Inspector><DeviceIO d={d} deviceId={device.id} board={b} onChange={onChange} onSaveBoard={onSaveBoard} onEditBoard={onEditBoard} /></Inspector>;
+    return <Hint title="IO list" text={device ? "Standard symbols have fixed terminals; select a board to edit its IO list." : "Select a board on the sheet to edit its IO list here. The card grows and shrinks with the pin count."} />;
+  }
+  if (pane === "title") return (
+    <Inspector><InspectorSection title="Title block">
+      {([["company", "Company"], ["title", "Title"], ["drawing", "Drawing no."], ["revision", "Revision"], ["designedBy", "Designed by"], ["approvedBy", "Approved by"], ["date", "Date"], ["sheet", "Sheet"]] as const).map(([k, label]) => (
+        <FieldRow key={k} label={label}><TextField aria-label={label} value={tb[k]} onChange={(e) => setTitle({ [k]: e.target.value })} /></FieldRow>
+      ))}
+    </InspectorSection></Inspector>
+  );
+  if (pane === "sheet") return (
+    <Inspector><InspectorSection title="Sheet">
+      <FieldRow label="Background">
+        <SelectField aria-label="Background theme" value={d.sheet.theme ?? "grid"} options={THEMES.map((x) => ({ value: x.id, label: x.label }))}
+          onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, theme: e.target.value } })} />
+      </FieldRow>
+      <FieldRow label="Size">
+        <SelectField aria-label="Sheet size" value={d.sheet.size} options={Object.entries(SHEETS).map(([value, s]) => ({ value, label: s.label }))}
+          onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, size: e.target.value as SheetSize } })} />
+      </FieldRow>
+      <FieldRow label="Device view">
+        <SelectField aria-label="Default device view" value={d.sheet.deviceView ?? "block"} options={DEVICE_VIEWS.map((v) => ({ value: v.id, label: v.label }))}
+          onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, deviceView: e.target.value as DeviceView } })} />
+      </FieldRow>
+      <p className="io-wiring-help">Exports and prints use Paper so they stay clean vector line work. A device can override the default view in Properties.</p>
+    </InspectorSection></Inspector>
+  );
   if (device) {
     const b = d.boards[device.board];
     return (
@@ -363,12 +400,14 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
           <FieldRow label="Note"><TextField aria-label="Note" placeholder="Shown under the device" value={device.note ?? ""} onChange={(e) => set("devices", device.id, { note: e.target.value || undefined })} /></FieldRow>
         </InspectorSection>
         {b && b.style === "block" && <InspectorSection title="View">
-          <SegmentedControl ariaLabel="Device view" value={device.view ?? "sheet"}
-            options={[{ id: "sheet", label: "Sheet" }, ...DEVICE_VIEWS.map((v) => ({ id: v.id, label: v.label }))]}
-            onChange={(id) => set("devices", device.id, { view: id === "sheet" ? undefined : (id as DeviceView) })} />
+          <FieldRow label="Draw as">
+            <SelectField aria-label="Device view" value={device.view ?? "sheet"}
+              options={[{ value: "sheet", label: "Sheet default" }, ...DEVICE_VIEWS.map((v) => ({ value: v.id, label: v.label }))]}
+              onChange={(e) => set("devices", device.id, { view: e.target.value === "sheet" ? undefined : (e.target.value as DeviceView) })} />
+          </FieldRow>
           <p className="io-wiring-help">{device.view ? DEVICE_VIEWS.find((v) => v.id === device.view)?.hint : `Follows the sheet default (${DEVICE_VIEWS.find((v) => v.id === (d.sheet.deviceView ?? "block"))?.label}).`} Wires stay on their pins.</p>
         </InspectorSection>}
-        {b && b.style === "block" && <DeviceIO d={d} deviceId={device.id} board={b} onChange={onChange} onSaveBoard={onSaveBoard} onEditBoard={onEditBoard} />}
+        {b && b.style === "block" && <p className="io-wiring-help">Its {b.pins.length} pins are in the IO list tab.</p>}
         {b && b.style !== "block" && <InspectorSection title="Symbol">
           <p className="io-wiring-help">Standard {b.name.toLowerCase()} symbol · {b.pins.length} terminal{b.pins.length === 1 ? "" : "s"}.</p>
         </InspectorSection>}
@@ -394,6 +433,8 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
           </FieldRow>
           <FieldRow label="Wire number"><TextField aria-label="Wire number" placeholder={`W${d.wires.findIndex((x) => x.id === wire.id) + 1}`} value={wire.number ?? ""} onChange={(e) => set("wires", wire.id, { number: e.target.value || undefined })} /></FieldRow>
           <FieldRow label="Gauge"><TextField aria-label="Gauge" placeholder="e.g. 18 AWG" value={wire.gauge ?? ""} onChange={(e) => set("wires", wire.id, { gauge: e.target.value || undefined })} /></FieldRow>
+          {(wire.path || wire.mid !== undefined) && <InspectorActions><Button onClick={() => set("wires", wire.id, { path: undefined, mid: undefined })}><AetherIcon name="refresh" /> Reset route</Button></InspectorActions>}
+          <p className="io-wiring-help">Drag any run of the wire to move it; the pin ends stay put and elbows keep it square.</p>
           <Checkbox label="Jump trace (labelled stubs when the sheet shows jump traces)" checked={!!wire.reference} onChange={(e) => set("wires", wire.id, { reference: e.target.checked || undefined })} />
           <Checkbox label="Planned — dotted until wired and verified" checked={!!wire.planned} onChange={(e) => set("wires", wire.id, { planned: e.target.checked || undefined })} />
           <FieldRow label="Line type">
@@ -401,7 +442,6 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
               onChange={(e) => set("wires", wire.id, { line: (e.target.value || undefined) as Wire["line"] })} />
           </FieldRow>
           <Checkbox label={`Flow arrow (${describePin(d, wire.from)} → ${describePin(d, wire.to)})`} checked={!!wire.arrow} onChange={(e) => set("wires", wire.id, { arrow: e.target.checked || undefined })} />
-          {wire.mid !== undefined && <InspectorActions><Button onClick={() => set("wires", wire.id, { mid: undefined })}>Reset route</Button></InspectorActions>}
         </InspectorSection>
       </Inspector>
     );
@@ -418,33 +458,8 @@ function WiringProperties({ d, selected, onChange, onEditBoard, onSaveBoard }: {
       <FieldRow label="Size"><NumberField aria-label="Text size" value={note.size} min={6} max={72} unit="pt" onValueChange={(v) => v && set("notes", note.id, { size: v })} /></FieldRow>
     </InspectorSection></Inspector>
   );
-  const tb = d.sheet.title;
-  const setTitle = (patch: Partial<typeof tb>) => onChange({ ...d, sheet: { ...d.sheet, title: { ...tb, ...patch } } });
-  return (
-    <Inspector>
-      {ids.length > 1 && <InspectorSection title={`${ids.length} selected`}><p className="io-wiring-help">Drag any of them to move together. Delete removes them and their wires.</p></InspectorSection>}
-      <InspectorSection title="Sheet">
-        <FieldRow label="Background">
-          <SelectField aria-label="Background theme" value={d.sheet.theme ?? "grid"} options={THEMES.map((x) => ({ value: x.id, label: x.label }))}
-            onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, theme: e.target.value } })} />
-        </FieldRow>
-        <FieldRow label="Size">
-          <SelectField aria-label="Sheet size" value={d.sheet.size} options={Object.entries(SHEETS).map(([value, s]) => ({ value, label: s.label }))}
-            onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, size: e.target.value as SheetSize } })} />
-        </FieldRow>
-        <FieldRow label="Device view">
-          <SelectField aria-label="Default device view" value={d.sheet.deviceView ?? "block"} options={DEVICE_VIEWS.map((v) => ({ value: v.id, label: v.label }))}
-            onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, deviceView: e.target.value as DeviceView } })} />
-        </FieldRow>
-        <p className="io-wiring-help">Exports and prints always use Paper so they stay clean vector line work. A device can override the default view in its own properties.</p>
-      </InspectorSection>
-      <InspectorSection title="Title block">
-        {([["company", "Company"], ["title", "Title"], ["drawing", "Drawing no."], ["revision", "Revision"], ["designedBy", "Designed by"], ["approvedBy", "Approved by"], ["date", "Date"], ["sheet", "Sheet"]] as const).map(([k, label]) => (
-          <FieldRow key={k} label={label}><TextField aria-label={label} value={tb[k]} onChange={(e) => setTitle({ [k]: e.target.value })} /></FieldRow>
-        ))}
-      </InspectorSection>
-    </Inspector>
-  );
+  if (ids.length > 1) return <Hint title={`${ids.length} selected`} text="Drag any of them to move together. Delete removes them and their wires." />;
+  return <Hint title="Nothing selected" text="Select a device, wire, group box or text to edit it here. Sheet settings and the title block have their own tabs." />;
 }
 
 const GLYPHS: { value: Glyph | ""; label: string }[] = [
@@ -497,19 +512,12 @@ function ViewPreview({ board, view, label, hint, theme: t }: { board: BoardDef; 
   );
 }
 
-function ComponentProperties({ board, source, onChange, libraryHome }: { board?: BoardDef; source: string | null; onChange: (b: BoardDef) => void; libraryHome: string }) {
-  if (!board || board.style !== "block") return <Inspector><InspectorSection title="Board"><p className="io-wiring-help">Select a board in the library.</p></InspectorSection></Inspector>;
+function ComponentProperties({ pane, board, source, onChange, libraryHome }: { pane: "board" | "part"; board?: BoardDef; source: string | null; onChange: (b: BoardDef) => void; libraryHome: string }) {
+  if (!board || board.style !== "block") return <Hint title={pane === "part" ? "Part data" : "Board"} text="Select a board in the library." />;
   const meta = { id: board.id, name: board.name, category: board.category, partNumber: board.partNumber, width: board.width, glyph: board.glyph };
   const relayout = (patch: Partial<typeof meta>) => onChange(layoutBoard({ ...meta, ...patch }, rowsFrom(board)));
-  return (
+  if (pane === "part") return (
     <Inspector>
-      <InspectorSection title="Board">
-        <FieldRow label="Name"><TextField aria-label="Board name" value={board.name} onChange={(e) => onChange({ ...board, name: e.target.value })} /></FieldRow>
-        <FieldRow label="Part number"><TextField aria-label="Part number" value={board.partNumber ?? ""} onChange={(e) => onChange({ ...board, partNumber: e.target.value || undefined })} /></FieldRow>
-        <FieldRow label="Category"><TextField aria-label="Category" value={board.category} onChange={(e) => onChange({ ...board, category: e.target.value })} /></FieldRow>
-        <FieldRow label="Width"><NumberField aria-label="Board width" value={board.width} min={80} max={600} step={10} unit="px" onValueChange={(v) => v && relayout({ width: v })} /></FieldRow>
-        <FieldRow label="Symbol inside"><SelectField aria-label="Symbol inside" value={board.glyph ?? ""} options={GLYPHS} onChange={(e) => relayout({ glyph: (e.target.value || undefined) as Glyph | undefined })} /></FieldRow>
-      </InspectorSection>
       <InspectorSection title="Part data">
         {([["manufacturer", "Manufacturer"], ["mpn", "MPN"], ["footprint", "Footprint"], ["datasheet", "Datasheet"], ["description", "Description"]] as const).map(([k, label]) => (
           <FieldRow key={k} label={label}>
@@ -522,7 +530,16 @@ function ComponentProperties({ board, source, onChange, libraryHome }: { board?:
         <p className="io-wiring-help">Load is what the part draws from its power rail; Supplies is what a power supply or regulator can deliver. The design review totals each rail.</p>
         {board.part?.datasheet && /^https?:\/\//.test(board.part.datasheet) && <InspectorActions><Button onClick={() => window.open(board.part!.datasheet, "_blank", "noopener")}><AetherIcon name="open-external" /> Open datasheet</Button></InspectorActions>}
       </InspectorSection>
-      <InspectorSection title="Where it lives">
+    </Inspector>
+  );
+  return (
+    <Inspector>
+      <InspectorSection title="Board">
+        <FieldRow label="Name"><TextField aria-label="Board name" value={board.name} onChange={(e) => onChange({ ...board, name: e.target.value })} /></FieldRow>
+        <FieldRow label="Part number"><TextField aria-label="Part number" value={board.partNumber ?? ""} onChange={(e) => onChange({ ...board, partNumber: e.target.value || undefined })} /></FieldRow>
+        <FieldRow label="Category"><TextField aria-label="Category" value={board.category} onChange={(e) => onChange({ ...board, category: e.target.value })} /></FieldRow>
+        <FieldRow label="Width"><NumberField aria-label="Board width" value={board.width} min={80} max={600} step={10} unit="px" onValueChange={(v) => v && relayout({ width: v })} /></FieldRow>
+        <FieldRow label="Symbol inside"><SelectField aria-label="Symbol inside" value={board.glyph ?? ""} options={GLYPHS} onChange={(e) => relayout({ glyph: (e.target.value || undefined) as Glyph | undefined })} /></FieldRow>
         <p className="io-wiring-help">{source === "user" ? `My boards — ${libraryHome}. Every wiring diagram can place it from the Boards panel; edits update devices already using it in the open document.` : source === "builtin" ? "Built-in library. Your first edit saves a copy to My boards." : "Only in this document. Use Save to My boards to reuse it elsewhere."}</p>
       </InspectorSection>
     </Inspector>

@@ -82,9 +82,9 @@ export function routeAll(d: Diagram, preview?: (key: string) => (P & { side: Sid
     const a = at(w.from), b = at(w.to);
     if (!a || !b) continue;
     const n = net.get(w.from);
-    let points = routeWire(a, b, w.mid);
+    let points = w.path?.length ? shapedRoute(a, b, w.path) : routeWire(a, b, w.mid);
     const seg = middleSegment(points);
-    if (w.mid === undefined && seg && clash(points, n)) {
+    if (!w.path?.length && w.mid === undefined && seg && clash(points, n)) {
       const p = points[seg[0]], q = points[seg[1]];
       const base = p.x === q.x ? p.x : p.y;
       for (const off of [10, -10, 20, -20, 30, -30, 40, -40, 50, -50, 60, -60]) {
@@ -92,7 +92,7 @@ export function routeAll(d: Diagram, preview?: (key: string) => (P & { side: Sid
         if (!clash(tryPts, n)) { points = tryPts; break; }
       }
     }
-    if (w.mid === undefined && throughBody(points, boxes)) points = routeAround(a, b, boxes) ?? points;
+    if (!w.path?.length && w.mid === undefined && throughBody(points, boxes)) points = routeAround(a, b, boxes) ?? points;
     for (let i = 0; i < points.length - 1; i++) {
       const s0 = points[i], s1 = points[i + 1], vertical = s0.x === s1.x;
       used.push({ net: n, vertical, at: vertical ? s0.x : s0.y, lo: Math.min(vertical ? s0.y : s0.x, vertical ? s1.y : s1.x), hi: Math.max(vertical ? s0.y : s0.x, vertical ? s1.y : s1.x) });
@@ -113,7 +113,9 @@ export function middleSegment(points: P[]): [number, number] | null {
  * Crossings: a horizontal segment hops over every vertical segment of another wire that
  * crosses it strictly inside both segments. Returns hop x positions per wire, per segment.
  */
-export function hops(routes: Routed[]): Map<string, Map<number, number[]>> {
+export function hops(routes: Routed[], radius = 0): Map<string, Map<number, number[]>> {
+  // A hop needs straight wire on both sides: keep clear of each segment's rounded corners.
+  const clear = Math.max(3, radius + HOP + 1);
   const verticals: { id: string; x: number; y1: number; y2: number }[] = [];
   for (const r of routes)
     for (let i = 0; i < r.points.length - 1; i++) {
@@ -127,7 +129,7 @@ export function hops(routes: Routed[]): Map<string, Map<number, number[]>> {
       if (a.y !== b.y || a.x === b.x) continue;
       const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x);
       const xs = verticals
-        .filter((v) => v.id !== r.id && v.x > x1 + 3 && v.x < x2 - 3 && a.y > v.y1 + 3 && a.y < v.y2 - 3)
+        .filter((v) => v.id !== r.id && v.x > x1 + clear && v.x < x2 - clear && a.y > v.y1 + clear && a.y < v.y2 - clear)
         .map((v) => v.x);
       if (!xs.length) continue;
       const uniq = [...new Set(xs)].sort((p, q) => (a.x < b.x ? p - q : q - p));
@@ -245,4 +247,58 @@ export function routeAround(a: P & { side: Side }, b: P & { side: Side }, boxes:
   const end = cells[cells.length - 1];
   const tail = end.x === b1.x && end.y === b1.y ? [] : [{ x: b1.x, y: end.y }];
   return simplify([a, a1, ...cells.slice(1), ...tail, b1, b].map((p) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })));
+}
+
+// ── Hand-shaped routes ──────────────────────────────────────────────────────
+
+/** Join points with square elbows wherever two neighbours do not share an x or a y. */
+export function orthogonal(points: P[]): P[] {
+  const out: P[] = [];
+  for (const p of points) {
+    const last = out.at(-1);
+    if (last && last.x !== p.x && last.y !== p.y) {
+      // Bend so the run leaving the previous point continues the way it came in.
+      const before = out.at(-2);
+      const horizontalIn = before ? before.y === last.y : true;
+      out.push(horizontalIn ? { x: p.x, y: last.y } : { x: last.x, y: p.y });
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/** A wire's saved bend points between its pin stubs; elbows keep it square as devices move. */
+export function shapedRoute(a: P & { side: Side }, b: P & { side: Side }, path: P[]): P[] {
+  const da = DIR[a.side], db = DIR[b.side];
+  const a1 = { x: a.x + da.x * STUB, y: a.y + da.y * STUB }, b1 = { x: b.x + db.x * STUB, y: b.y + db.y * STUB };
+  return simplify(orthogonal([{ x: a.x, y: a.y }, a1, ...path, b1, { x: b.x, y: b.y }]));
+}
+
+/** A wire's route with its stub ends as their own points, so every run but the stubs can be dragged. */
+export function editableRoute(d: Diagram, wireId: string): P[] {
+  const w = d.wires.find((x) => x.id === wireId), r = routeAll(d).find((x) => x.id === wireId);
+  const a = w && endpointOf(d, w.from), b = w && endpointOf(d, w.to);
+  if (!r || !a || !b) return [];
+  const a1 = { x: a.x + DIR[a.side].x * STUB, y: a.y + DIR[a.side].y * STUB }, b1 = { x: b.x + DIR[b.side].x * STUB, y: b.y + DIR[b.side].y * STUB };
+  const pts = r.points.map((p) => ({ x: p.x, y: p.y }));
+  const same = (p: P, q: P) => p.x === q.x && p.y === q.y;
+  if (!same(pts[1], a1)) pts.splice(1, 0, a1);
+  if (!same(pts[pts.length - 2], b1)) pts.splice(pts.length - 1, 0, b1);
+  return pts;
+}
+
+/**
+ * Drag segment i of an editable route (between points i and i+1) to `to` along its normal. The pin stubs
+ * never move: dragging the first or last run adds an elbow beside the stub instead. Returns the
+ * new bend points to save as the wire's path.
+ */
+export function dragSegment(points: P[], i: number, to: number): P[] {
+  const pts = points.map((p) => ({ ...p }));
+  const horizontal = pts[i].y === pts[i + 1].y;
+  const set = (p: P) => (horizontal ? (p.y = to) : (p.x = to));
+  set(pts[i]); set(pts[i + 1]);
+  if (i === 1) pts.splice(1, 0, { ...points[1] }); // keep the start stub; an elbow joins it
+  if (i + 1 === points.length - 2) pts.splice(pts.length - 1, 0, { ...points[points.length - 2] });
+  // Interior bend points only: drop the pins and their stub ends (elbows only ever go between).
+  return simplify(orthogonal(pts).slice(2, -2));
 }

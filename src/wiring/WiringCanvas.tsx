@@ -4,13 +4,14 @@ import { DiagramSvg, type Theme } from "./DiagramSvg";
 import {
   TAGS, connect, deviceBox, devicesInFrame, endpointOf, nets, quickConnect, sheetBounds, snap, splitKey, type Diagram, type Side,
 } from "./model";
-import { middleSegment, routeAll, type P } from "./route";
+import { dragSegment, editableRoute, middleSegment, routeAll, type P } from "./route";
 
 type Drag =
   | { kind: "pan"; sx: number; sy: number; ox: number; oy: number }
   | { kind: "move"; start: P; dx: number; dy: number; devices: Set<string>; frames: Set<string>; notes: Set<string>; moved: boolean }
   | { kind: "wire"; from: string; start: P; to: P }
   | { kind: "mid"; wire: string; horizontal: boolean; value: number }
+  | { kind: "seg"; wire: string; index: number; points: P[]; horizontal: boolean; value: number; start: number; moved: boolean }
   | { kind: "resize"; frame: string; start: P; w: number; h: number; dw: number; dh: number };
 
 export interface CanvasProps {
@@ -92,6 +93,8 @@ export function WiringCanvas(props: CanvasProps) {
       };
     }
     if (drag.kind === "mid") return { ...d, wires: d.wires.map((w) => (w.id === drag.wire ? { ...w, mid: snap(drag.value) } : w)) };
+    if (drag.kind === "seg" && drag.moved)
+      return { ...d, wires: d.wires.map((w) => (w.id === drag.wire ? { ...w, mid: undefined, path: dragSegment(drag.points, drag.index, snap(drag.value)) } : w)) };
     if (drag.kind === "resize")
       return { ...d, frames: d.frames.map((f) => (f.id === drag.frame ? { ...f, w: Math.max(80, snap(drag.w + drag.dw)), h: Math.max(60, snap(drag.h + drag.dh)) } : f)) };
     return d;
@@ -149,8 +152,23 @@ export function WiringCanvas(props: CanvasProps) {
       setDrag({ kind: "wire", from: hit.id, start: { x: at.x, y: at.y }, to: p });
       return;
     }
+    // Press on a run of a wire (or its handle) to drag that run sideways; a plain click selects.
+    const grabSegment = (id: string, index?: number) => {
+      const pts = editableRoute(d, id);
+      let best = index ?? -1, bestD = Infinity;
+      if (index === undefined) for (let i = 1; i < pts.length - 2; i++) {
+        const a = pts[i], b = pts[i + 1], t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (((b.x - a.x) ** 2 + (b.y - a.y) ** 2) || 1)));
+        const dist = Math.hypot(p.x - (a.x + t * (b.x - a.x)), p.y - (a.y + t * (b.y - a.y)));
+        if (dist < bestD) { bestD = dist; best = i; }
+      }
+      if (best < 1 || best > pts.length - 3) return false;
+      const horizontal = pts[best].y === pts[best + 1].y, value = horizontal ? pts[best].y : pts[best].x;
+      setDrag({ kind: "seg", wire: id, index: best, points: pts, horizontal, value, start: horizontal ? p.y : p.x, moved: false });
+      return true;
+    };
     if (hit.kind === "handle") {
       const [type, id, side] = hit.id.split(":");
+      if (type === "seg") { onSelect(new Set([id])); grabSegment(id, Number(side)); return; }
       if (type === "quick") {
         const r = quickConnect(d, id, side as Side);
         if (r) { onChange(r.diagram); onSelect(new Set([r.id])); props.onNotice("Added and connected. Use the arrows again to keep building the flow."); }
@@ -168,7 +186,11 @@ export function WiringCanvas(props: CanvasProps) {
       }
       return;
     }
-    if (hit.kind === "wire") { onSelect(e.shiftKey ? toggle(selected, hit.id) : new Set([hit.id])); return; }
+    if (hit.kind === "wire") {
+      onSelect(e.shiftKey ? toggle(selected, hit.id) : new Set([hit.id]));
+      if (!e.shiftKey && !(d.wires.find((w) => w.id === hit.id)?.reference && d.sheet.jumps)) grabSegment(hit.id);
+      return;
+    }
     // device, frame or note: select, then drag the whole selection.
     let sel = new Set(selected);
     if (e.shiftKey) sel = toggle(selected, hit.id);
@@ -196,6 +218,11 @@ export function WiringCanvas(props: CanvasProps) {
       const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
       setDrag({ ...drag, dx, dy, moved: drag.moved || Math.hypot(dx, dy) > 3 / view.zoom });
     } else if (drag.kind === "mid") setDrag({ ...drag, value: drag.horizontal ? p.x : p.y });
+    else if (drag.kind === "seg") {
+      const at = drag.horizontal ? p.y : p.x;
+      const base = drag.horizontal ? drag.points[drag.index].y : drag.points[drag.index].x;
+      setDrag({ ...drag, value: base + at - drag.start, moved: drag.moved || Math.abs(at - drag.start) > 3 / view.zoom });
+    }
     else if (drag.kind === "resize") setDrag({ ...drag, dw: p.x - drag.start.x, dh: p.y - drag.start.y });
   };
 
@@ -213,7 +240,7 @@ export function WiringCanvas(props: CanvasProps) {
       }
       return;
     }
-    if (current.kind === "move" && !current.moved) return;
+    if ((current.kind === "move" || current.kind === "seg") && !current.moved) return;
     if (preview !== d) onChange(preview);
   };
 
@@ -235,13 +262,15 @@ export function WiringCanvas(props: CanvasProps) {
     } else if (e.key === "f" && !e.metaKey && !e.ctrlKey) fit();
   };
 
-  // Middle-segment handle for the one selected wire.
+  // A handle on every run of the one selected wire that can move (not the pin stubs).
   const selWire = selected.size === 1 ? preview.wires.find((w) => selected.has(w.id) && !(w.reference && d.sheet.jumps)) : undefined;
-  let handle: P | null = null;
+  const handles: { i: number; x: number; y: number; horizontal: boolean }[] = [];
   if (selWire) {
-    const pts = routeAll(preview).find((r) => r.id === selWire.id)?.points ?? [];
-    const seg = middleSegment(pts);
-    if (seg) handle = { x: (pts[seg[0]].x + pts[seg[1]].x) / 2, y: (pts[seg[0]].y + pts[seg[1]].y) / 2 };
+    const pts = editableRoute(preview, selWire.id);
+    for (let i = 1; i < pts.length - 2; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (Math.hypot(b.x - a.x, b.y - a.y) >= 14) handles.push({ i, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, horizontal: a.y === b.y });
+    }
   }
 
   // Quick-connect arrows around the one selected device (Freeform style).
@@ -285,7 +314,10 @@ export function WiringCanvas(props: CanvasProps) {
                 <title>{`Add a connected ${side === "top" ? "node above" : side === "bottom" ? "node below" : `node to the ${side}`}`}</title>
               </g>
             ))}
-            {handle && <rect data-handle={`mid:${selWire!.id}`} x={handle.x - 5} y={handle.y - 5} width={10} height={10} rx={2} fill={t.accent} stroke={t.bg} strokeWidth={1.5} style={{ cursor: "grab" }}><title>Drag to re-route this wire</title></rect>}
+            {handles.map((h) => (
+              <rect key={h.i} data-handle={`seg:${selWire!.id}:${h.i}`} x={h.x - (h.horizontal ? 7 : 3.5)} y={h.y - (h.horizontal ? 3.5 : 7)} width={h.horizontal ? 14 : 7} height={h.horizontal ? 7 : 14} rx={2}
+                fill={t.accent} stroke={t.bg} strokeWidth={1.2} style={{ cursor: h.horizontal ? "ns-resize" : "ew-resize" }}><title>Drag to move this run of the wire</title></rect>
+            ))}
           </DiagramSvg>
         </div>
       </div>
