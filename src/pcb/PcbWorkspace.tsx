@@ -5,10 +5,12 @@ import type { Diagram } from "../wiring/model";
 import { drc, type Violation } from "./drc";
 import { fabFiles, zip } from "./fab";
 import {
-  GRID, newPcb, partBody, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic, zoneNetAt,
+  GRID, newPcb, padOn, partBody, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic, zoneNetAt,
   type CopperLayer, type Pcb, type PlacedPad, type SilkText, type Track, type Zone,
 } from "./model";
 import { zoneFill, type Knockout } from "./pour";
+import { parseFabFile, unzip, type GerberLayer } from "./gerber";
+import { GerberViewer } from "./GerberViewer";
 import { silkItems, silkWidth, textStrokes } from "./silk";
 
 const PX = 10; // svg units per mm before zoom
@@ -29,6 +31,27 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
   const [selected, setSelected] = useState<string | null>(null);
   const [fit, setFit] = useState(0);
   const [report, setReport] = useState("drc");
+  const [viewer, setViewer] = useState<{ title: string; layers: GerberLayer[] } | null>(null);
+  const showFiles = (title: string, files: Record<string, string>) => {
+    const layers = Object.entries(files).filter(([n]) => !/\.(csv|txt|json|md)$/i.test(n)).map(([n, t]) => parseFabFile(n.split("/").pop()!, t)).filter((l) => l.ops.length || l.holes.length);
+    if (!layers.length) { notice("No Gerber or drill layers found in those files."); return; }
+    setViewer({ title, layers });
+  };
+  const openGerbers = () => {
+    const input = document.createElement("input");
+    input.type = "file"; input.multiple = true; input.accept = ".zip,.gbr,.ger,.gtl,.gbl,.gts,.gbs,.gto,.gbo,.gm1,.gko,.drl,.xln";
+    input.onchange = async () => {
+      try {
+        const files: Record<string, string> = {};
+        for (const file of [...input.files ?? []]) {
+          if (/\.zip$/i.test(file.name)) Object.assign(files, await unzip(new Uint8Array(await file.arrayBuffer())));
+          else files[file.name] = await file.text();
+        }
+        showFiles(input.files!.length === 1 ? input.files![0].name : `${input.files!.length} files`, files);
+      } catch (e) { notice((e as Error).message); }
+    };
+    input.click();
+  };
   const pads = useMemo(() => placedPads(pcb, schematic), [pcb, schematic]);
   const rats = useMemo(() => ratsnest(pcb, pads), [pcb, pads]);
   const violations = useMemo(() => drc(pcb, schematic), [pcb, schematic]);
@@ -50,6 +73,10 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
     if (!selected) return;
     const turn = <T extends { id: string; rot: 0 | 90 | 180 | 270 }>(p: T) => (p.id === selected ? { ...p, rot: ((p.rot + 90) % 360) as T["rot"] } : p);
     onChange({ ...pcb, parts: pcb.parts.map(turn), texts: pcb.texts?.map(turn) });
+  };
+  const flipSelected = () => {
+    if (!pcb.parts.some((p) => p.id === selected)) return;
+    onChange({ ...pcb, parts: pcb.parts.map((p) => (p.id === selected ? { ...p, side: p.side === "bottom" ? undefined : "bottom" } : p)) });
   };
   const removeSelected = () => {
     if (!selected) return;
@@ -75,9 +102,14 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       { id: "pcb:pour", label: "Pour", icon: "rectangle-inset", active: mode === "pour" },
       { id: "pcb:text", label: "Text", icon: "text", active: mode === "text" },
       { id: "pcb:rotate", label: "Rotate", icon: "rotate", disabled: !pcb.parts.some((p) => p.id === selected) && !text },
+      { id: "pcb:flip", label: "Flip to other side", icon: "flip-horizontal", disabled: !pcb.parts.some((p) => p.id === selected) },
       { id: "pcb:delete", label: "Delete", icon: "delete", disabled: !selected || pcb.parts.some((p) => p.id === selected) },
     ] },
-    { id: "out", label: "Output", tab: "Output", tools: [{ id: "pcb:fab", label: "Fabrication files", icon: "package" }] },
+    { id: "out", label: "Output", tab: "Output", tools: [
+      { id: "pcb:fab", label: "Fabrication files", icon: "package" },
+      { id: "pcb:preview", label: "Preview fabrication files", icon: "view" },
+      { id: "pcb:open-gerbers", label: "Open Gerber files", icon: "open" },
+    ] },
   ];
   const viewTools: PcbTool[] = [
     { id: "pcb:fit", label: "Fit board", icon: "fit" },
@@ -94,8 +126,11 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       case "pcb:text": setMode("text"); notice("Click where the silkscreen text goes, then type it in Properties."); return true;
       case "pcb:layer": setLayer((l) => (l === "F.Cu" ? "B.Cu" : "F.Cu")); return true;
       case "pcb:rotate": rotateSelected(); return true;
+      case "pcb:flip": flipSelected(); return true;
       case "pcb:delete": removeSelected(); return true;
       case "pcb:fab": exportFab(); return true;
+      case "pcb:preview": showFiles(`${name} (as exported)`, fabFiles(pcb, schematic, name)); return true;
+      case "pcb:open-gerbers": openGerbers(); return true;
     }
     return false;
   };
@@ -114,9 +149,10 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
     setSelected(t.id); setMode("select");
   };
 
-  const canvas = <PcbCanvas pcb={pcb} schematic={schematic} pads={pads} rats={rats} violations={errors} mode={mode} layer={layer}
-    selected={selected} onSelect={setSelected} onChange={onChange} onLayer={setLayer} onRotate={rotateSelected} onDelete={removeSelected} fitSignal={fit}
+  const board = <PcbCanvas pcb={pcb} schematic={schematic} pads={pads} rats={rats} violations={errors} mode={mode} layer={layer}
+    selected={selected} onSelect={setSelected} onChange={onChange} onLayer={setLayer} onRotate={rotateSelected} onFlip={flipSelected} onDelete={removeSelected} fitSignal={fit}
     onPour={addZone} onText={addText} />;
+  const canvas = <>{board}{viewer && <GerberViewer title={viewer.title} layers={viewer.layers} onClose={() => setViewer(null)} />}</>;
 
   const objects = (
     <TreePanel title="Objects" ariaLabel="Board objects"
@@ -254,9 +290,9 @@ function PourShape({ z, pcb, pads, ext, color, selected }: { z: Zone; pcb: Pcb; 
   );
 }
 
-function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, selected, onSelect, onChange, onLayer, onRotate, onDelete, fitSignal, onPour, onText }: {
+function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, selected, onSelect, onChange, onLayer, onRotate, onFlip, onDelete, fitSignal, onPour, onText }: {
   pcb: Pcb; schematic: Diagram; pads: PlacedPad[]; rats: ReturnType<typeof ratsnest>; violations: Violation[]; mode: Mode; layer: CopperLayer;
-  selected: string | null; onSelect: (id: string | null) => void; onChange: (p: Pcb) => void; onLayer: (l: CopperLayer) => void; onRotate: () => void; onDelete: () => void; fitSignal: number;
+  selected: string | null; onSelect: (id: string | null) => void; onChange: (p: Pcb) => void; onLayer: (l: CopperLayer) => void; onRotate: () => void; onFlip: () => void; onDelete: () => void; fitSignal: number;
   onPour: (a: [number, number], b: [number, number]) => void; onText: (at: [number, number]) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -357,7 +393,8 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     if (mode === "route") {
       if (h?.kind === "pad") {
         const p = pads[h.i];
-        if (!route) { setRoute({ net: p.net, layer, points: [[p.ax, p.ay]], vias: [] }); return; }
+        // A route starts on the pad's own layer (SMD pads exist on one side only).
+        if (!route) { const start = p.tht ? layer : p.layer; if (start !== layer) onLayer(start); setRoute({ net: p.net, layer: start, points: [[p.ax, p.ay]], vias: [] }); return; }
         finishRoute(route, [p.ax, p.ay]); return;
       }
       if (route) { const next = constrain(route.points.at(-1)!, at); setRoute({ ...route, points: [...route.points, next] }); return; }
@@ -416,7 +453,7 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
     else if (e.key === "l" || e.key === "L") onLayer(layer === "F.Cu" ? "B.Cu" : "F.Cu");
     else if (e.key === "r" || e.key === "R") onRotate();
     else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); onDelete(); }
-    else if (e.key === "f") doFit();
+    else if (e.key === "f" || e.key === "F") onFlip(); // KiCad's flip key; Fit is in the view tray
   };
 
   // Parts being dragged draw at their preview position.
@@ -445,7 +482,8 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
                 if (!b) return null;
                 return (
                   <g key={p.id} data-part={p.id} style={{ cursor: "move" }}>
-                    <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="transparent" stroke={selected === p.id ? COLORS.select : COLORS.silk} strokeWidth={selected === p.id ? 0.25 : 0.15} />
+                    <rect x={b.x} y={b.y} width={b.w} height={b.h} fill="transparent" stroke={selected === p.id ? COLORS.select : COLORS.silk} strokeWidth={selected === p.id ? 0.25 : 0.15}
+                      strokeDasharray={p.side === "bottom" ? "0.6 0.4" : undefined} opacity={p.side === "bottom" ? 0.6 : 1} />
                   </g>
                 );
               })}
@@ -460,8 +498,8 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
               {shownPads.map((p, i) => (
                 <g key={i} data-pad={i} style={{ cursor: mode === "route" ? "crosshair" : "move" }}>
                   {p.shape === "circle"
-                    ? <circle cx={p.ax} cy={p.ay} r={p.aw / 2} fill={COLORS.pad} opacity={p.tht || layer === "F.Cu" ? 1 : 0.5} />
-                    : <rect x={p.ax - p.aw / 2} y={p.ay - p.ah / 2} width={p.aw} height={p.ah} rx={p.shape === "oval" ? Math.min(p.aw, p.ah) / 2 : 0.05} fill={COLORS.pad} opacity={p.tht || layer === "F.Cu" ? 1 : 0.5} />}
+                    ? <circle cx={p.ax} cy={p.ay} r={p.aw / 2} fill={COLORS.pad} opacity={padOn(p, layer) ? 1 : 0.5} />
+                    : <rect x={p.ax - p.aw / 2} y={p.ay - p.ah / 2} width={p.aw} height={p.ah} rx={p.shape === "oval" ? Math.min(p.aw, p.ah) / 2 : 0.05} fill={COLORS.pad} opacity={padOn(p, layer) ? 1 : 0.5} />}
                   {p.drill && <circle cx={p.ax} cy={p.ay} r={p.drill / 2} fill={COLORS.bg} />}
                   <title>{`${p.ref} pad ${p.id}${p.net ? ` · ${p.net}` : ""}`}</title>
                 </g>

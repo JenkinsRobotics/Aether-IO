@@ -940,7 +940,7 @@ const catalogText = `[
  {
   "id": "io.pcb.place",
   "title": "Place footprint",
-  "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated. Undoable.",
+  "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated or moved to the bottom side (mirrored, SMD pads on B.Cu). Undoable.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -981,6 +981,13 @@ const catalogText = `[
      "type": "integer",
      "minimum": 0,
      "maximum": 270
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "top",
+      "bottom"
+     ]
     }
    },
    "required": [
@@ -1756,6 +1763,7 @@ function footprintFor(b) {
   let k = 0;
   return { ...f, pads: f.pads.map((pad) => ({ ...pad, pin: byNumber.get(pad.id) ?? free[k++]?.id })) };
 }
+const padOn = (p, layer) => p.tht || p.layer === layer;
 const rotate = (x, y, rot) => rot === 90 ? [-y, x] : rot === 180 ? [-x, -y] : rot === 270 ? [y, -x] : [x, y];
 function boardDevices(s) {
   return s.devices.filter((v) => s.boards[v.board] && labelNet(s, v) === void 0);
@@ -1787,11 +1795,12 @@ function placedPads(pcb, s) {
     const v = s.devices.find((d) => d.id === part.id);
     const b = v && s.boards[v.board];
     if (!b) continue;
+    const flip = part.side === "bottom" ? -1 : 1;
     for (const pad of footprintFor(b).pads) {
-      const [rx, ry] = rotate(pad.x, pad.y, part.rot);
+      const [rx, ry] = rotate(pad.x * flip, pad.y, part.rot);
       const turned = part.rot === 90 || part.rot === 270;
       const n = pad.pin !== void 0 ? net.get(pinKey(part.id, pad.pin)) : void 0;
-      out.push({ ...pad, part: part.id, ref: part.ref, ax: part.x + rx, ay: part.y + ry, aw: turned ? pad.h : pad.w, ah: turned ? pad.w : pad.h, net: n !== void 0 ? names.get(n) : void 0, tht: !!pad.drill });
+      out.push({ ...pad, part: part.id, ref: part.ref, ax: part.x + rx, ay: part.y + ry, aw: turned ? pad.h : pad.w, ah: turned ? pad.w : pad.h, net: n !== void 0 ? names.get(n) : void 0, tht: !!pad.drill, layer: part.side === "bottom" ? "B.Cu" : "F.Cu" });
     }
   }
   return out;
@@ -1801,7 +1810,8 @@ function partBody(s, part) {
   const b = v && s.boards[v.board];
   if (!b) return null;
   const f = footprintFor(b), r = f.body;
-  const corners = [[r.x, r.y], [r.x + r.w, r.y + r.h]].map(([x2, y2]) => rotate(x2, y2, part.rot));
+  const flip = part.side === "bottom" ? -1 : 1;
+  const corners = [[r.x, r.y], [r.x + r.w, r.y + r.h]].map(([x2, y2]) => rotate(x2 * flip, y2, part.rot));
   const x = Math.min(corners[0][0], corners[1][0]), y = Math.min(corners[0][1], corners[1][1]);
   return { x: part.x + x, y: part.y + y, w: Math.abs(corners[1][0] - corners[0][0]), h: Math.abs(corners[1][1] - corners[0][1]), footprint: f, value: v.value ?? b.partNumber ?? b.name };
 }
@@ -1859,7 +1869,6 @@ function pointInPolygon(x, y, poly) {
   return inside2;
 }
 const inside = (x, y, p) => Math.abs(x - p.ax) <= p.aw / 2 + 1e-6 && Math.abs(y - p.ay) <= p.ah / 2 + 1e-6;
-const padOn = (p, layer) => p.tht || layer === "F.Cu";
 function copperClusters(pcb, pads) {
   const parent = /* @__PURE__ */ new Map();
   const find = (k) => {
@@ -1963,13 +1972,13 @@ function drc(pcb, s) {
     if (gap < clearance - 1e-6) out.push({ level: "error", message: `Clearance ${fmt(gap)} between tracks of ${p.net ?? "no net"} and ${q2.net ?? "no net"} on ${p.layer} (rule ${clearance} mm).`, at: p.a, items: [p.id, q2.id] });
   }
   for (const sg of segs) for (const p of pads) {
-    if (!(p.tht || sg.layer === "F.Cu") || sg.net && sg.net === p.net) continue;
+    if (!padOn(p, sg.layer) || sg.net && sg.net === p.net) continue;
     const gap = segRect(sg, p) - sg.r;
     if (gap < clearance - 1e-6) out.push({ level: "error", message: `Clearance ${fmt(gap)} between a ${sg.net ?? "no-net"} track and ${p.ref} pad ${p.id} (${p.net ?? "no net"}) on ${sg.layer}.`, at: [p.ax, p.ay], items: [sg.id, p.part] });
   }
   for (let i = 0; i < pads.length; i++) for (let j = i + 1; j < pads.length; j++) {
     const a = pads[i], b = pads[j];
-    if (a.part === b.part || a.net && a.net === b.net) continue;
+    if (a.part === b.part || a.net && a.net === b.net || !["F.Cu", "B.Cu"].some((l) => padOn(a, l) && padOn(b, l))) continue;
     const gx = Math.abs(a.ax - b.ax) - (a.aw + b.aw) / 2, gy = Math.abs(a.ay - b.ay) - (a.ah + b.ah) / 2;
     const gap = Math.max(gx, gy);
     if (gap < clearance - 1e-6) out.push({ level: "error", message: `Pads too close: ${a.ref}.${a.id} and ${b.ref}.${b.id} (${fmt(gap)}).`, at: [a.ax, a.ay], items: [a.part, b.part] });
@@ -2578,7 +2587,13 @@ function runDocumentCommand(command, project, input) {
       const part = pcb.parts.find((p) => p.ref.toLowerCase() === ref || p.id === args.part);
       if (!part) throw Error(`No footprint ${args.part}. Run io.pcb.sync first, then inspect section pcb.`);
       if (Object.hasOwn(args, "rot") && args.rot % 90) throw Error("Rotation must be 0, 90, 180 or 270.");
-      const moved = { ...part, x: snapMM(args.x_mm), y: snapMM(args.y_mm), ...Object.hasOwn(args, "rot") ? { rot: args.rot } : {} };
+      const moved = {
+        ...part,
+        x: snapMM(args.x_mm),
+        y: snapMM(args.y_mm),
+        ...Object.hasOwn(args, "rot") ? { rot: args.rot } : {},
+        ...Object.hasOwn(args, "side") ? { side: args.side === "bottom" ? "bottom" : void 0 } : {}
+      };
       return write({ pcb: { ...pcb, parts: pcb.parts.map((p) => p.id === part.id ? moved : p) } });
     }
     case "io.pcb.track": {
@@ -2592,7 +2607,7 @@ function runDocumentCommand(command, project, input) {
       const a = pad(args.from_pad), b = pad(args.to_pad);
       if (a.net && b.net && a.net !== b.net) throw Error(`${args.from_pad} is on ${a.net} but ${args.to_pad} is on ${b.net}.`);
       const layer = args.layer ?? "F.Cu";
-      if (layer === "B.Cu" && (!a.tht || !b.tht)) throw Error("Surface-mount pads are on the top layer only.");
+      if (!padOn(a, layer) || !padOn(b, layer)) throw Error(`Both pads must have copper on ${layer}; surface-mount pads are only on their part's side.`);
       const points = [[a.ax, a.ay], [b.ax, a.ay], [b.ax, b.ay]].filter((p, i, all) => !i || p[0] !== all[i - 1][0] || p[1] !== all[i - 1][1]);
       const track = { id: pcbId("t"), net: a.net ?? b.net, layer, width: args.width_mm ?? pcb.rules.track, points };
       return write({ pcb: { ...pcb, tracks: [...pcb.tracks, track] } }, { created: { track_id: track.id, net: track.net ?? null } });

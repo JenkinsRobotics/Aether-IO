@@ -101,11 +101,16 @@ through-hole pads thermal reliefs, join same-net pads in the ratsnest, and give 
 them their net for stitching; DRC flags overlapping pours of different nets. Silkscreen prints
 footprint outlines, reference designators and free text (top, or mirrored on the bottom) in a
 vector stroke font. "Fabrication files" saves one zip: Gerber X2 (top/bottom copper with pours,
-mask, top/bottom silkscreen, edge cuts), Excellon drill, pick-and-place and BOM CSV. Not yet:
-pour island removal, autorouting, push-and-shove, bottom-side parts, custom outlines, KiCad
-.kicad_pcb exchange; the Gerbers are
-structurally tested but have not been through a fab house's checker — review them in a Gerber
-viewer before ordering.
+mask, top/bottom silkscreen, edge cuts), Excellon drill, pick-and-place and BOM CSV. Parts
+can go on the bottom (Flip, or F): the footprint mirrors, SMD pads move to B.Cu and its
+outline and designator print on the bottom silkscreen. "Preview fabrication files" opens a
+built-in Gerber viewer that draws the exported Gerber X2 and Excellon files layer by layer
+(pours with their clear-polarity knockouts included); "Open Gerber files" views any Gerber
+set or zip (stored or deflated). Aperture macros, as KiCad uses for rounded pads, draw as
+circles in the viewer. Not yet: pour island removal, autorouting, push-and-shove, custom
+outlines, KiCad .kicad_pcb exchange; the Gerbers are
+structurally tested and read back by the built-in viewer, but have not been through a fab
+house's checker — review them in an independent Gerber viewer before ordering.
 
 **Schematic workspace (new).** A schematic is its own sheet in the `.aetherio` document, drawn
 on the wiring engine on paper with schematic-view symbols. Net labels, power ports (+3V3, +5V,

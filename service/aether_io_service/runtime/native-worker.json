@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "io",
   "entry": "runner.mjs",
-  "sha256": "11d3665e9fbb8e5069f10d9d27e6b87bece17ee87482d514d9879b2c9e87d177",
+  "sha256": "e7845d922e79d53e79d65dd7b9b4abb849ca32d02f60bd4728e32e3532f67a43",
   "commands": [
     {
       "id": "io.document.inspect",
@@ -944,7 +944,7 @@
     {
       "id": "io.pcb.place",
       "title": "Place footprint",
-      "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated. Undoable.",
+      "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated or moved to the bottom side (mirrored, SMD pads on B.Cu). Undoable.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -985,6 +985,13 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 270
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "top",
+              "bottom"
+            ]
           }
         },
         "required": [

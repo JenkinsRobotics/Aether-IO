@@ -40,7 +40,7 @@ export const REF_SIZE = 1;
 export function silkItems(pcb: Pcb, s: Diagram): (Omit<SilkText, "id"> & { id: string; ref?: boolean })[] {
   const refs = pcb.showRefs === false ? [] : pcb.parts.flatMap((p) => {
     const b = partBody(s, p);
-    return b ? [{ id: `ref:${p.id}`, ref: true, text: p.ref, x: b.x + b.w / 2, y: b.y - 0.4 - REF_SIZE / 2, size: REF_SIZE, layer: "F.SilkS" as const, rot: 0 as const }] : [];
+    return b ? [{ id: `ref:${p.id}`, ref: true, text: p.ref, x: b.x + b.w / 2, y: b.y - 0.4 - REF_SIZE / 2, size: REF_SIZE, layer: p.side === "bottom" ? "B.SilkS" as const : "F.SilkS" as const, rot: 0 as const }] : [];
   });
   return [...refs, ...(pcb.texts ?? [])];
 }

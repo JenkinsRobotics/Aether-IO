@@ -1,7 +1,7 @@
 // Fabrication outputs: Gerber X2 (RS-274X with attributes) per layer, Excellon drill,
 // pick-and-place and BOM CSV, packed in one zip the way board houses expect.
 import type { Diagram } from "../wiring/model";
-import { boardDevices, boardOutline, partBody, placedPads, type Pcb, type PlacedPad } from "./model";
+import { boardDevices, boardOutline, padOn, partBody, placedPads, type Pcb, type PlacedPad } from "./model";
 import { zoneFill, type Knockout } from "./pour";
 import { silkItems, silkWidth, textStrokes } from "./silk";
 
@@ -67,14 +67,14 @@ export function fabFiles(pcb: Pcb, s: Diagram, name: string): Record<string, str
     g.polarity(true);
   }
   for (const p of pads) {
-    fcu.pad(p); fmask.pad(p, MASK);
-    if (p.tht) { bcu.pad(p); bmask.pad(p, MASK); }
+    if (padOn(p, "F.Cu")) { fcu.pad(p); fmask.pad(p, MASK); }
+    if (padOn(p, "B.Cu")) { bcu.pad(p); bmask.pad(p, MASK); }
   }
   for (const t of pcb.tracks) (t.layer === "F.Cu" ? fcu : bcu).path(t.points, t.width);
   for (const v of pcb.vias) { fcu.flash(v.x, v.y, v.size); bcu.flash(v.x, v.y, v.size); } // vias tented: no mask openings
   for (const part of pcb.parts) {
     const b = partBody(s, part);
-    if (b) fsilk.path([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]], 0.15);
+    if (b) (part.side === "bottom" ? bsilk : fsilk).path([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]], 0.15);
   }
   for (const t of silkItems(pcb, s)) for (const st of textStrokes(t)) (t.layer === "F.SilkS" ? fsilk : bsilk).path(st, silkWidth(t.size));
   edge.path(boardOutline(pcb), 0.1);
@@ -92,7 +92,7 @@ export function fabFiles(pcb: Pcb, s: Diagram, name: string): Record<string, str
   const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const parts = boardDevices(s).filter((v) => pcb.parts.some((p) => p.id === v.id));
   const pos = ["Ref,Val,Package,PosX,PosY,Rot,Side",
-    ...pcb.parts.map((p) => { const b = partBody(s, p); return [p.ref, b?.value ?? "", b?.footprint.name ?? "", p.x.toFixed(3), (h - p.y).toFixed(3), String(p.rot), "top"].map(cell).join(","); })].join("\n");
+    ...pcb.parts.map((p) => { const b = partBody(s, p); return [p.ref, b?.value ?? "", b?.footprint.name ?? "", p.x.toFixed(3), (h - p.y).toFixed(3), String(p.rot), p.side === "bottom" ? "bottom" : "top"].map(cell).join(","); })].join("\n");
   const groups = new Map<string, { refs: string[]; value: string; footprint: string; mpn: string }>();
   for (const v of parts) {
     const b = s.boards[v.board], fp = partBody(s, pcb.parts.find((p) => p.id === v.id)!)?.footprint.name ?? "";

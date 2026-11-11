@@ -152,3 +152,41 @@ test("fab output pours with regions and clear polarity, and prints both silkscre
   expect(files["Pour-B_Silkscreen.gbo"]).toMatch(/D01\*/);
   expect(files["Pour-F_Silkscreen.gto"].match(/D02\*/g)!.length).toBeGreaterThan(4); // outlines plus R1, D1 strokes
 });
+
+test("a bottom-side part mirrors, puts SMD pads on B.Cu and prints on the bottom silkscreen", () => {
+  const s = schematic();
+  let { pcb } = syncFromSchematic(newPcb(), s);
+  pcb = { ...pcb, parts: pcb.parts.map((p, i) => ({ ...p, x: 20 + i * 10, y: 20 })) };
+  const top = placedPads(pcb, s).filter((p) => p.ref === "R1");
+  const flipped = { ...pcb, parts: pcb.parts.map((p) => (p.ref === "R1" ? { ...p, side: "bottom" as const } : p)) };
+  const bottom = placedPads(flipped, s).filter((p) => p.ref === "R1");
+  expect(bottom.map((p) => p.layer)).toEqual(["B.Cu", "B.Cu"]);
+  expect(bottom[0].ax).toBeCloseTo(2 * 20 - top[0].ax); // pad 1 mirrored about the part origin
+  const files = fabFiles(flipped, s, "Flip");
+  expect(files["Flip-F_Cu.gtl"].match(/D03\*/g)!.length).toBe(2); // only D1's two pads stay on top
+  expect(files["Flip-B_Cu.gbl"].match(/D03\*/g)!.length).toBe(2);
+  expect(files["Flip-pos.csv"]).toMatch(/R1,.*,bottom/);
+  expect(files["Flip-B_Silkscreen.gbo"]).toMatch(/D01\*/);
+});
+
+test("the Gerber reader reads back our own fab files: pads, pours with knockouts, arcs and drills", async () => {
+  const { parseFabFile, parseGerber, unzip } = await import("./gerber");
+  const s = schematic();
+  let { pcb } = syncFromSchematic(newPcb(), s);
+  pcb = { ...pcb, parts: pcb.parts.map((p, i) => ({ ...p, x: 20 + i * 10, y: 20 })), vias: [{ id: "v", x: 40, y: 30, size: 0.6, drill: 0.3 }],
+    zones: [{ id: "z", net: "GND", layer: "F.Cu", points: [[0, 0], [80, 0], [80, 60], [0, 60]] }] };
+  const files = fabFiles(pcb, s, "Read");
+  const top = parseFabFile("Read-F_Cu.gtl", files["Read-F_Cu.gtl"]);
+  expect(top.role).toBe("F.Cu");
+  expect(top.ops.some((o) => o.polarity === "clear")).toBe(true); // pour knockouts
+  expect(top.ops.filter((o) => o.polarity === "dark" && o.kind === "fill").length).toBeGreaterThanOrEqual(5); // region + 4 pads + via
+  expect(top.bounds.x2).toBeLessThanOrEqual(80);
+  const drill = parseFabFile("Read.drl", files["Read.drl"]);
+  expect(drill.holes).toEqual([{ x: 40, y: 30, d: 0.3 }]);
+  expect(parseFabFile("Read-Edge_Cuts.gm1", files["Read-Edge_Cuts.gm1"]).role).toBe("Edge");
+  // An arc and inch units, as other tools write them.
+  const arc = parseGerber("x.gbr", "%FSLAX24Y24*%%MOIN*%%ADD10C,0.0100*%D10*G75*X0Y0D02*G03X10000Y0I5000J0D01*M02*");
+  expect(arc.ops[0].d).toMatch(/^M0 0A12\.7 12\.7 0 [01] 1 25\.4 0$/);
+  // Our own zip opens again.
+  expect(Object.keys(await unzip(zip(files)))).toEqual(Object.keys(files));
+});

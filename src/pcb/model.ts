@@ -6,7 +6,7 @@ import { labelNet, netNames, nets, pinKey, type BoardDef, type Diagram, type Pin
 export type CopperLayer = "F.Cu" | "B.Cu";
 export interface Pad { id: string; pin?: string; x: number; y: number; shape: "rect" | "circle" | "oval"; w: number; h: number; drill?: number }
 export interface Footprint { name: string; pads: Pad[]; body: { x: number; y: number; w: number; h: number } }
-export interface PcbPart { id: string; ref: string; x: number; y: number; rot: 0 | 90 | 180 | 270 }
+export interface PcbPart { id: string; ref: string; x: number; y: number; rot: 0 | 90 | 180 | 270; /** Mounted on the bottom: footprint mirrored, SMD pads on B.Cu. */ side?: "bottom" }
 export interface Track { id: string; net?: string; layer: CopperLayer; width: number; points: [number, number][] }
 export interface Via { id: string; net?: string; x: number; y: number; size: number; drill: number }
 export interface Rules { track: number; clearance: number; viaSize: number; viaDrill: number }
@@ -120,7 +120,9 @@ export function footprintFor(b: BoardDef): Footprint {
 
 // ── Placement against the schematic ─────────────────────────────────────────
 
-export interface PlacedPad extends Pad { part: string; ref: string; ax: number; ay: number; aw: number; ah: number; net?: string; tht: boolean }
+export interface PlacedPad extends Pad { part: string; ref: string; ax: number; ay: number; aw: number; ah: number; net?: string; tht: boolean; /** The copper layer an SMD pad is on (through-hole pads are on both). */ layer: CopperLayer }
+/** Is this pad's copper on the layer? */
+export const padOn = (p: Pick<PlacedPad, "tht" | "layer">, layer: CopperLayer) => p.tht || p.layer === layer;
 const rotate = (x: number, y: number, rot: number): [number, number] =>
   rot === 90 ? [-y, x] : rot === 180 ? [-x, -y] : rot === 270 ? [y, -x] : [x, y];
 
@@ -153,11 +155,12 @@ export function placedPads(pcb: Pcb, s: Diagram): PlacedPad[] {
     const v = s.devices.find((d) => d.id === part.id);
     const b = v && s.boards[v.board];
     if (!b) continue;
+    const flip = part.side === "bottom" ? -1 : 1; // seen from the top, a bottom part is mirrored
     for (const pad of footprintFor(b).pads) {
-      const [rx, ry] = rotate(pad.x, pad.y, part.rot);
+      const [rx, ry] = rotate(pad.x * flip, pad.y, part.rot);
       const turned = part.rot === 90 || part.rot === 270;
       const n = pad.pin !== undefined ? net.get(pinKey(part.id, pad.pin)) : undefined;
-      out.push({ ...pad, part: part.id, ref: part.ref, ax: part.x + rx, ay: part.y + ry, aw: turned ? pad.h : pad.w, ah: turned ? pad.w : pad.h, net: n !== undefined ? names.get(n) : undefined, tht: !!pad.drill });
+      out.push({ ...pad, part: part.id, ref: part.ref, ax: part.x + rx, ay: part.y + ry, aw: turned ? pad.h : pad.w, ah: turned ? pad.w : pad.h, net: n !== undefined ? names.get(n) : undefined, tht: !!pad.drill, layer: part.side === "bottom" ? "B.Cu" : "F.Cu" });
     }
   }
   return out;
@@ -168,7 +171,8 @@ export function partBody(s: Diagram, part: PcbPart) {
   const b = v && s.boards[v.board];
   if (!b) return null;
   const f = footprintFor(b), r = f.body;
-  const corners = [[r.x, r.y], [r.x + r.w, r.y + r.h]].map(([x, y]) => rotate(x, y, part.rot));
+  const flip = part.side === "bottom" ? -1 : 1;
+  const corners = [[r.x, r.y], [r.x + r.w, r.y + r.h]].map(([x, y]) => rotate(x * flip, y, part.rot));
   const x = Math.min(corners[0][0], corners[1][0]), y = Math.min(corners[0][1], corners[1][1]);
   return { x: part.x + x, y: part.y + y, w: Math.abs(corners[1][0] - corners[0][0]), h: Math.abs(corners[1][1] - corners[0][1]), footprint: f, value: v!.value ?? b.partNumber ?? b.name };
 }
@@ -233,7 +237,6 @@ export function zoneNetAt(pcb: Pcb, x: number, y: number) {
 // ── Connectivity and ratsnest ────────────────────────────────────────────────
 
 const inside = (x: number, y: number, p: PlacedPad) => Math.abs(x - p.ax) <= p.aw / 2 + 1e-6 && Math.abs(y - p.ay) <= p.ah / 2 + 1e-6;
-const padOn = (p: PlacedPad, layer: CopperLayer) => p.tht || layer === "F.Cu";
 
 /**
  * Which pads copper already joins: pads, track vertices and vias are unioned when they touch

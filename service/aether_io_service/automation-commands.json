@@ -939,7 +939,7 @@
  {
   "id": "io.pcb.place",
   "title": "Place footprint",
-  "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated. Undoable.",
+  "description": "Move a footprint (by designator) to x_mm/y_mm from the board's top-left, optionally rotated or moved to the bottom side (mirrored, SMD pads on B.Cu). Undoable.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -980,6 +980,13 @@
      "type": "integer",
      "minimum": 0,
      "maximum": 270
+    },
+    "side": {
+     "type": "string",
+     "enum": [
+      "top",
+      "bottom"
+     ]
     }
    },
    "required": [

@@ -3,7 +3,7 @@
 // with an SVG mask; the Gerber writer draws the same shapes with clear polarity (LPC).
 // Order: fill dark → clear every knockout → spokes dark → clear other nets' knockouts again, so
 // a spoke can never bridge into a neighbouring pad.
-import { pointInPolygon, zoneOutline, type Pcb, type PlacedPad, type Zone } from "./model";
+import { padOn, pointInPolygon, zoneOutline, type Pcb, type PlacedPad, type Zone } from "./model";
 
 export type Knockout =
   | { kind: "pad"; pad: PlacedPad; grow: number; mine?: boolean }
@@ -23,7 +23,7 @@ export function zoneFill(pcb: Pcb, pads: PlacedPad[], z: Zone): Fill {
   const knockouts: Knockout[] = [], spokes: Fill["spokes"] = [];
   if (!outline.length) return { outline, knockouts, spokes };
   for (const p of pads) {
-    if (!(p.tht || z.layer === "F.Cu") || !near(p.ax, p.ay, Math.max(p.aw, p.ah))) continue;
+    if (!padOn(p, z.layer) || !near(p.ax, p.ay, Math.max(p.aw, p.ah))) continue;
     const mine = !!z.net && p.net === z.net;
     if (mine && !(p.tht && z.thermals !== false)) continue; // SMD pads join the pour solidly
     knockouts.push({ kind: "pad", pad: p, grow: gap, mine });

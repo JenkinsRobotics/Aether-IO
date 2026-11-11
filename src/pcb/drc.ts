@@ -1,7 +1,7 @@
 // Design rule checks: copper clearance between nets, copper off the board, unrouted nets,
 // tracks thinner than the rule, and overlapping footprints.
 import type { Diagram } from "../wiring/model";
-import { partBody, placedPads, ratsnest, zoneOutline, type Pcb, type PlacedPad } from "./model";
+import { padOn, partBody, placedPads, ratsnest, zoneOutline, type CopperLayer, type Pcb, type PlacedPad } from "./model";
 
 export interface Violation { level: "error" | "warning"; message: string; at?: [number, number]; items: string[] }
 type Seg = { a: [number, number]; b: [number, number]; r: number; net?: string; layer: string; id: string };
@@ -43,14 +43,14 @@ export function drc(pcb: Pcb, s: Diagram): Violation[] {
   }
   // Track to pad.
   for (const sg of segs) for (const p of pads) {
-    if (!(p.tht || sg.layer === "F.Cu") || (sg.net && sg.net === p.net)) continue;
+    if (!padOn(p, sg.layer as CopperLayer) || (sg.net && sg.net === p.net)) continue;
     const gap = segRect(sg, p) - sg.r;
     if (gap < clearance - 1e-6) out.push({ level: "error", message: `Clearance ${fmt(gap)} between a ${sg.net ?? "no-net"} track and ${p.ref} pad ${p.id} (${p.net ?? "no net"}) on ${sg.layer}.`, at: [p.ax, p.ay], items: [sg.id, p.part] });
   }
   // Pad to pad (overlapping parts).
   for (let i = 0; i < pads.length; i++) for (let j = i + 1; j < pads.length; j++) {
     const a = pads[i], b = pads[j];
-    if (a.part === b.part || (a.net && a.net === b.net)) continue;
+    if (a.part === b.part || (a.net && a.net === b.net) || !(["F.Cu", "B.Cu"] as const).some((l) => padOn(a, l) && padOn(b, l))) continue;
     const gx = Math.abs(a.ax - b.ax) - (a.aw + b.aw) / 2, gy = Math.abs(a.ay - b.ay) - (a.ah + b.ah) / 2;
     const gap = Math.max(gx, gy);
     if (gap < clearance - 1e-6) out.push({ level: "error", message: `Pads too close: ${a.ref}.${a.id} and ${b.ref}.${b.id} (${fmt(gap)}).`, at: [a.ax, a.ay], items: [a.part, b.part] });

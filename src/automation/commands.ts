@@ -5,7 +5,7 @@ import catalogText from "../../service/aether_io_service/automation-commands.jso
 import type { Project } from "../model";
 import { drc } from "../pcb/drc";
 import { designReview } from "../review";
-import { newPcb, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic, type Pcb } from "../pcb/model";
+import { newPcb, padOn, pcbId, placedPads, ratsnest, snapMM, syncFromSchematic, type Pcb } from "../pcb/model";
 import { newSchematic, newSystemSheet } from "../wiring/legacy";
 import { BUILT_IN } from "../wiring/library";
 import { kicadNetlist, spiceNetlist } from "../wiring/netlist";
@@ -228,7 +228,8 @@ export function runDocumentCommand(command: string, project: Project, input: unk
       const part = pcb.parts.find((p) => p.ref.toLowerCase() === ref || p.id === args.part);
       if (!part) throw Error(`No footprint ${args.part}. Run io.pcb.sync first, then inspect section pcb.`);
       if (Object.hasOwn(args, "rot") && (args.rot as number) % 90) throw Error("Rotation must be 0, 90, 180 or 270.");
-      const moved = { ...part, x: snapMM(args.x_mm as number), y: snapMM(args.y_mm as number), ...(Object.hasOwn(args, "rot") ? { rot: args.rot as 0 | 90 | 180 | 270 } : {}) };
+      const moved = { ...part, x: snapMM(args.x_mm as number), y: snapMM(args.y_mm as number), ...(Object.hasOwn(args, "rot") ? { rot: args.rot as 0 | 90 | 180 | 270 } : {}),
+        ...(Object.hasOwn(args, "side") ? { side: args.side === "bottom" ? ("bottom" as const) : undefined } : {}) };
       return write({ pcb: { ...pcb, parts: pcb.parts.map((p) => (p.id === part.id ? moved : p)) } });
     }
     case "io.pcb.track": {
@@ -242,7 +243,7 @@ export function runDocumentCommand(command: string, project: Project, input: unk
       const a = pad(args.from_pad), b = pad(args.to_pad);
       if (a.net && b.net && a.net !== b.net) throw Error(`${args.from_pad} is on ${a.net} but ${args.to_pad} is on ${b.net}.`);
       const layer = (args.layer as "F.Cu" | "B.Cu" | undefined) ?? "F.Cu";
-      if (layer === "B.Cu" && (!a.tht || !b.tht)) throw Error("Surface-mount pads are on the top layer only.");
+      if (!padOn(a, layer) || !padOn(b, layer)) throw Error(`Both pads must have copper on ${layer}; surface-mount pads are only on their part's side.`);
       const points: [number, number][] = [[a.ax, a.ay], [b.ax, a.ay], [b.ax, b.ay]].filter((p, i, all) => !i || p[0] !== all[i - 1][0] || p[1] !== all[i - 1][1]) as [number, number][];
       const track = { id: pcbId("t"), net: a.net ?? b.net, layer, width: (args.width_mm as number | undefined) ?? pcb.rules.track, points };
       return write({ pcb: { ...pcb, tracks: [...pcb.tracks, track] } }, { created: { track_id: track.id, net: track.net ?? null } });
