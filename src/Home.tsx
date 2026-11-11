@@ -1,4 +1,7 @@
 import { IO_UPDATES } from "./IOUpdates";
+import { EXAMPLES } from "./wiring/examples";
+import { DiagramSvg, theme as diagramTheme } from "./wiring/DiagramSvg";
+import { SHEETS } from "./wiring/model";
 import { documentRequest, encodeDocument, type HostedDocument } from '@aether/session/documents';
 import {
   ApplicationListHeading,
@@ -33,7 +36,7 @@ export function Home({
   onOpen: (p: Project) => void;
   onCreated: (project: Project) => void;
 }) {
-  const [creating, setCreating] = useState<{blank: boolean} | null>(null);
+  const [creating, setCreating] = useState<{blank: boolean; example?: string} | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [folders, setFolders] = useState<LibraryEntry[]>([]);
   const parent = folders.at(-1)?.id ?? null;
@@ -68,7 +71,9 @@ export function Home({
     description: string;
     kind: CircuitSymbolKind;
     blank?: boolean;
+    example?: string;
   }[] = [
+    ...EXAMPLES.map((e) => ({ name: e.name, description: e.description, kind: "connector" as CircuitSymbolKind, blank: true, example: e.id })),
     {
       name: "ESP32 status indicator",
       description:
@@ -92,7 +97,7 @@ export function Home({
   return (
     <ApplicationHomeFrame design="studio" className="io-home" layout="sidebar">
       {creating && <NewFileDialog title="New circuit" directory={folders.at(-1)?.name ?? "My files"} onClose={() => setCreating(null)} onCreate={async name => {
-        const file = createDocument(name, creating.blank);
+        const file = createDocument(name, creating.blank, creating.example);
         const text = await file.text();
         const project = JSON.parse(text) as Project;
         if (hosted) {
@@ -130,9 +135,9 @@ export function Home({
               <button
                 key={t.name}
                 className="io-template"
-                onClick={() => setCreating({blank: !!t.blank})}
+                onClick={() => setCreating({blank: !!t.blank, example: t.example})}
               >
-                <CircuitSymbol kind={t.kind} width={90} height={65} />
+                {t.example ? <ExamplePreview id={t.example} /> : <CircuitSymbol kind={t.kind} width={90} height={65} />}
                 <strong>{t.name}</strong>
                 <span>{t.description}</span>
                 <small>Create file</small>
@@ -163,4 +168,11 @@ export function Home({
       </main>
     </ApplicationHomeFrame>
   );
+}
+
+/** Live thumbnail of a wiring example, drawn by the same renderer as the editor. */
+function ExamplePreview({ id }: { id: string }) {
+  const d = EXAMPLES.find((e) => e.id === id)!.make();
+  const s = SHEETS[d.sheet.size];
+  return <span className="io-template-preview"><DiagramSvg diagram={d} theme={diagramTheme(d.sheet.theme ?? "grid")} viewBox={`0 0 ${s.w} ${s.h}`} width={150} height={Math.round(150 * s.h / s.w)} /></span>;
 }

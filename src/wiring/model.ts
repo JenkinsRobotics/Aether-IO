@@ -1,0 +1,389 @@
+// Wiring diagram document: reusable board definitions, placed devices and live
+// pin-to-pin wires. Geometry is in sheet units (1 unit = 1/96 in).
+export type Side = "left" | "right" | "top" | "bottom";
+export type PinType = "power" | "ground" | "ac" | "io" | "network" | "signal";
+export type SymbolKind =
+  | "resistor" | "capacitor" | "led" | "diode" | "fuse" | "breaker"
+  | "no-contact" | "nc-contact" | "pb-no" | "pb-nc" | "coil" | "lamp"
+  | "motor" | "solenoid" | "thermistor" | "ground" | "terminal" | "outlet";
+export type Glyph = "relay" | "sensor" | "supply" | "stacklight" | "board";
+
+export interface PinDef {
+  id: string;
+  label: string;
+  number?: string;
+  side: Side;
+  /** Distance along the side from its top/left corner. */
+  offset: number;
+  type?: PinType;
+  /** Nominal voltage, used by the mismatch check (e.g. "24V", "5V"). */
+  voltage?: string;
+}
+export interface BoardDef {
+  id: string;
+  name: string;
+  partNumber?: string;
+  category: string;
+  /** Block: titled box with labelled pins. Symbol: standard electrical symbol. */
+  style: "block" | "symbol";
+  symbol?: SymbolKind;
+  glyph?: Glyph;
+  width: number;
+  height: number;
+  pins: PinDef[];
+}
+export interface Device {
+  id: string;
+  board: string;
+  /** Designator shown on the sheet and in wire references, e.g. "K7". */
+  tag: string;
+  title?: string;
+  /** One-line footer on the card, e.g. "IP 192.168.1.1". */
+  note?: string;
+  x: number;
+  y: number;
+}
+export interface Wire {
+  id: string;
+  from: string; // "deviceId:pinId"
+  to: string;
+  tags: string[];
+  color?: string;
+  gauge?: string;
+  /** Position of the movable middle segment (x for horizontal runs, y for vertical). */
+  mid?: number;
+  /** Drawn as two labelled stubs instead of a full run (off-page style reference). */
+  reference?: boolean;
+  /** Drawn dotted: designed but not yet wired or verified on the bench. */
+  planned?: boolean;
+}
+export interface Frame { id: string; x: number; y: number; w: number; h: number; label: string }
+export interface Note { id: string; x: number; y: number; text: string; size: number }
+export interface TitleBlock {
+  company: string; title: string; drawing: string; revision: string;
+  designedBy: string; approvedBy: string; date: string; sheet: string;
+}
+export type SheetSize = "letter" | "tabloid";
+export interface Diagram {
+  version: 1;
+  /** theme: the background the document opens with (node grid, paper, …); viewers may switch. */
+  sheet: { size: SheetSize; title: TitleBlock; theme?: string };
+  boards: Record<string, BoardDef>;
+  devices: Device[];
+  wires: Wire[];
+  frames: Frame[];
+  notes: Note[];
+}
+
+export const SHEETS: Record<SheetSize, { w: number; h: number; label: string }> = {
+  letter: { w: 1056, h: 816, label: "Letter 11 × 8.5 in" },
+  tabloid: { w: 1632, h: 1056, label: "Tabloid 17 × 11 in" },
+};
+export const GRID = 5;
+export const snap = (v: number) => Math.round(v / GRID) * GRID;
+export const PIN_PITCH = 20;
+export const HEADER = 24;
+export const STUB = 14;
+
+export const TAGS: { id: string; label: string; color: string }[] = [
+  { id: "power", label: "Power", color: "#e0823d" },
+  { id: "ground", label: "Ground / 0 V", color: "#4c8ee8" },
+  { id: "ac", label: "AC mains", color: "#e05d5d" },
+  { id: "io", label: "IO", color: "#3fbf8a" },
+  { id: "signal", label: "Analog signal", color: "#b98cf0" },
+  { id: "network", label: "Network / bus", color: "#d9c34a" },
+];
+export const WIRE_COLORS: { id: string; label: string; hex: string }[] = [
+  { id: "black", label: "Black", hex: "#1d1d1d" },
+  { id: "brown", label: "Brown", hex: "#8a5a2b" },
+  { id: "red", label: "Red", hex: "#d23b3b" },
+  { id: "orange", label: "Orange", hex: "#e8822a" },
+  { id: "yellow", label: "Yellow", hex: "#d6b400" },
+  { id: "green", label: "Green", hex: "#2f9e4f" },
+  { id: "blue", label: "Blue", hex: "#2d6fd6" },
+  { id: "violet", label: "Violet", hex: "#8a4fd0" },
+  { id: "grey", label: "Grey", hex: "#7a7f87" },
+  { id: "white", label: "White", hex: "#bdbdbd" }, // drawn light grey so it shows on paper
+];
+
+export function emptyDiagram(size: SheetSize = "tabloid"): Diagram {
+  return {
+    version: 1,
+    sheet: { size, title: { company: "", title: "Wire diagram", drawing: "", revision: "A", designedBy: "", approvedBy: "", date: new Date().toISOString().slice(0, 10), sheet: "1 / 1" } },
+    boards: {}, devices: [], wires: [], frames: [], notes: [],
+  };
+}
+
+export const pinKey = (device: string, pin: string) => `${device}:${pin}`;
+export function splitKey(key: string) {
+  const i = key.indexOf(":");
+  return { device: key.slice(0, i), pin: key.slice(i + 1) };
+}
+
+/** Infer a pin's type from its label so library entries stay short. */
+export function inferType(label: string): PinType | undefined {
+  const l = label.toUpperCase().trim();
+  if (/^\d+$/.test(l)) return undefined; // a bare terminal number is passive
+  const dc = /(^|[^0-9.])(24|12|5|3\.3) ?V(DC)?\b/;
+  if (/GND|GROUND|^PE\b|(^|[^0-9])0 ?V(DC)?\b|^-V\b|^V-|^DC-|^BU\b|[-−]24 ?V/.test(l)) return "ground";
+  if (/VAC\b/.test(l) || (/^(L|N|L\d)( |$)/.test(l) && !dc.test(l))) return "ac";
+  if (dc.test(l) || /3V3|VCC|VIN|V\+|^\+V|VDD|VBUS|^BN\b|^DC\+/.test(l)) return "power";
+  if (/(ETH|ETHERNET|CAN|RS485|SDA|SCL|TX|RX|MOSI|MISO|SCK|USB|DIN)/.test(l)) return "network";
+  if (/^(A\d|ANALOG|ADC|AO\b|AI\b)/.test(l)) return "signal";
+  return "io";
+}
+
+/** One editable row of a board's IO list. An empty label is a spacer that keeps a header gap. */
+export interface PinRow { id: string; number?: string; label: string; side: Side; type?: PinType; voltage?: string }
+
+/** Lay out a block board from its IO list: the box grows to fit however many pins it has. */
+export function layoutBoard(
+  meta: Pick<BoardDef, "id" | "name" | "category"> & Partial<Pick<BoardDef, "partNumber" | "width" | "glyph">> & { minHeight?: number },
+  rows: PinRow[],
+): BoardDef {
+  const width = meta.width ?? 220;
+  const on = (side: Side) => rows.filter((r) => r.side === side);
+  const left = on("left"), right = on("right"), top = on("top"), bottom = on("bottom");
+  const slots = Math.max(left.length, right.length);
+  const height = Math.max(meta.minHeight ?? 0, HEADER + 14 + slots * PIN_PITCH + (bottom.length ? 10 : 0));
+  const pins: PinDef[] = [];
+  const place = (list: PinRow[], at: (i: number) => number) =>
+    list.forEach((r, i) => {
+      const label = r.label.trim();
+      if (!label) return;
+      pins.push({ id: r.id, label, number: r.number?.trim() || undefined, side: r.side, offset: at(i), type: r.type ?? inferType(label), ...(r.voltage?.trim() ? { voltage: r.voltage.trim() } : {}) });
+    });
+  const slot = (i: number) => HEADER + 17 + i * PIN_PITCH;
+  const across = (list: PinRow[]) => (i: number) => Math.round((width / (list.length + 1)) * (i + 1));
+  place(left, slot); place(right, slot); place(top, across(top)); place(bottom, across(bottom));
+  return { id: meta.id, name: meta.name, category: meta.category, style: "block", width, height, pins, partNumber: meta.partNumber, glyph: meta.glyph };
+}
+
+/** The IO list of a block board, with spacer rows restored where the header has gaps. */
+export function rowsFrom(board: BoardDef): PinRow[] {
+  const rows: PinRow[] = [];
+  for (const side of ["left", "right", "top", "bottom"] as Side[]) {
+    const pins = board.pins.filter((p) => p.side === side).sort((a, b) => a.offset - b.offset);
+    let next = 0;
+    for (const p of pins) {
+      if (side === "left" || side === "right") {
+        const index = Math.round((p.offset - HEADER - 17) / PIN_PITCH);
+        for (; next < index; next++) rows.push({ id: freshPinId(), label: "", side });
+        next = index + 1;
+      }
+      rows.push({ id: p.id, number: p.number, label: p.label, side, type: p.type === inferType(p.label) ? undefined : p.type, voltage: p.voltage });
+    }
+  }
+  return rows;
+}
+let pinCounter = 0;
+export const freshPinId = () => `p${Date.now().toString(36)}${(pinCounter++).toString(36)}`;
+
+/**
+ * Build a block board from pin lists. Each entry is "label" or "number:label".
+ * Empty strings leave a gap so pins line up with the real header.
+ */
+export function block(
+  id: string, name: string, category: string,
+  left: string[], right: string[] = [],
+  opts: Partial<Pick<BoardDef, "partNumber" | "width" | "glyph">> & { top?: string[]; bottom?: string[]; minHeight?: number } = {},
+): BoardDef {
+  const rows: PinRow[] = [];
+  const add = (list: string[], side: Side) =>
+    list.forEach((entry) => {
+      if (!entry) { rows.push({ id: freshPinId(), label: "", side }); return; }
+      const m = /^([^:]+):(.*)$/.exec(entry);
+      const number = m ? m[1] : undefined;
+      const label = m ? m[2] : entry;
+      let pid = (number ? `${side[0]}${number}` : label).replace(/[^A-Za-z0-9+\-_.]/g, "_");
+      while (rows.some((p) => p.id === pid)) pid += "_";
+      rows.push({ id: pid, number, label, side });
+    });
+  add(left, "left"); add(right, "right"); add(opts.top ?? [], "top"); add(opts.bottom ?? [], "bottom");
+  return layoutBoard({ id, name, category, ...opts }, rows);
+}
+
+/** Replace a board in the document; wires to pins that no longer exist are removed. */
+export function applyBoard(d: Diagram, board: BoardDef): Diagram {
+  const keep = new Set(board.pins.map((p) => p.id));
+  const users = new Set(d.devices.filter((v) => v.board === board.id).map((v) => v.id));
+  const alive = (key: string) => { const { device, pin } = splitKey(key); return !users.has(device) || keep.has(pin); };
+  return { ...d, boards: { ...d.boards, [board.id]: board }, wires: d.wires.filter((w) => alive(w.from) && alive(w.to)) };
+}
+
+export function symbolBoard(id: string, name: string, category: string, symbol: SymbolKind, labels: [string, string] = ["1", "2"]): BoardDef {
+  if (symbol === "ground")
+    return { id, name, category, style: "symbol", symbol, width: 40, height: 40, pins: [{ id: "1", label: "GND", side: "top", offset: 20, type: "ground" }] };
+  if (symbol === "terminal")
+    return { id, name, category, style: "symbol", symbol, width: 30, height: 30, pins: [{ id: "1", label: "1", side: "left", offset: 15 }, { id: "2", label: "2", side: "right", offset: 15 }] };
+  return {
+    id, name, category, style: "symbol", symbol, width: 80, height: 40,
+    pins: [
+      { id: "1", label: labels[0], side: "left", offset: 20, type: inferType(labels[0]) },
+      { id: "2", label: labels[1], side: "right", offset: 20, type: inferType(labels[1]) },
+    ],
+  };
+}
+
+export function pinPoint(device: Device, board: BoardDef, pinId: string) {
+  const pin = board.pins.find((p) => p.id === pinId);
+  if (!pin) return null;
+  const { x, y } = device;
+  const point =
+    pin.side === "left" ? { x, y: y + pin.offset } :
+    pin.side === "right" ? { x: x + board.width, y: y + pin.offset } :
+    pin.side === "top" ? { x: x + pin.offset, y } :
+    { x: x + pin.offset, y: y + board.height };
+  return { ...point, side: pin.side, pin };
+}
+
+export function endpointOf(d: Diagram, key: string) {
+  const { device, pin } = splitKey(key);
+  const dev = d.devices.find((v) => v.id === device);
+  const board = dev && d.boards[dev.board];
+  return dev && board ? pinPoint(dev, board, pin) : null;
+}
+
+let counter = 0;
+export const uid = (prefix: string) => `${prefix}${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+export function nextTag(d: Diagram, board: BoardDef) {
+  const prefix = board.style === "symbol"
+    ? ({ resistor: "R", thermistor: "RT", capacitor: "C", led: "D", diode: "D", fuse: "F", breaker: "Q", coil: "K", lamp: "H", motor: "M", solenoid: "Y", outlet: "X", terminal: "X", ground: "PE" } as Record<string, string>)[board.symbol ?? ""] ?? "S"
+    : board.glyph === "relay" ? "K" : board.glyph === "sensor" ? "B" : board.glyph === "supply" ? "G" : "A";
+  let n = 1;
+  while (d.devices.some((v) => v.tag === `${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
+}
+
+export function addDevice(d: Diagram, board: BoardDef, x: number, y: number): Diagram {
+  const device: Device = { id: uid("d"), board: board.id, tag: nextTag(d, board), x: snap(x), y: snap(y) };
+  return { ...d, boards: { ...d.boards, [board.id]: board }, devices: [...d.devices, device] };
+}
+
+export function connect(d: Diagram, from: string, to: string, tags?: string[]): Diagram {
+  if (from === to || !endpointOf(d, from) || !endpointOf(d, to)) return d;
+  if (d.wires.some((w) => (w.from === from && w.to === to) || (w.from === to && w.to === from))) return d;
+  const a = endpointOf(d, from)!.pin, b = endpointOf(d, to)!.pin;
+  const tag = tags ?? [pickTag(a.type, b.type)];
+  return { ...d, wires: [...d.wires, { id: uid("w"), from, to, tags: tag }] };
+}
+function pickTag(a?: PinType, b?: PinType): string {
+  for (const t of ["ac", "power", "ground", "network", "signal"] as PinType[]) if (a === t || b === t) return t;
+  return "io";
+}
+
+export function moveDevices(d: Diagram, ids: ReadonlySet<string>, dx: number, dy: number): Diagram {
+  return { ...d, devices: d.devices.map((v) => (ids.has(v.id) ? { ...v, x: snap(v.x + dx), y: snap(v.y + dy) } : v)) };
+}
+
+/** Devices whose body centre lies inside the frame move with it. */
+export function devicesInFrame(d: Diagram, f: Frame) {
+  return d.devices.filter((v) => {
+    const b = d.boards[v.board];
+    if (!b) return false;
+    const cx = v.x + b.width / 2, cy = v.y + b.height / 2;
+    return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
+  }).map((v) => v.id);
+}
+
+export function removeItems(d: Diagram, ids: ReadonlySet<string>): Diagram {
+  const devices = d.devices.filter((v) => !ids.has(v.id));
+  const alive = new Set(devices.map((v) => v.id));
+  const wires = d.wires.filter((w) => !ids.has(w.id) && alive.has(splitKey(w.from).device) && alive.has(splitKey(w.to).device));
+  return { ...d, devices, wires, frames: d.frames.filter((f) => !ids.has(f.id)), notes: d.notes.filter((n) => !ids.has(n.id)) };
+}
+
+/** Group pins into electrical nets (union-find over wires). Returns pinKey -> net index. */
+export function nets(d: Diagram) {
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    const p = parent.get(k) ?? k;
+    if (p === k) return k;
+    const r = find(p);
+    parent.set(k, r);
+    return r;
+  };
+  for (const w of d.wires) parent.set(find(w.from), find(w.to));
+  const ids = new Map<string, number>();
+  const out = new Map<string, number>();
+  for (const w of d.wires) for (const k of [w.from, w.to]) {
+    const r = find(k);
+    if (!ids.has(r)) ids.set(r, ids.size + 1);
+    out.set(k, ids.get(r)!);
+  }
+  return out;
+}
+
+export function describePin(d: Diagram, key: string) {
+  const { device, pin } = splitKey(key);
+  const dev = d.devices.find((v) => v.id === device);
+  const p = dev && d.boards[dev.board]?.pins.find((x) => x.id === pin);
+  if (!dev || !p) return key;
+  return `${dev.tag} ${p.number ? p.number + " " : ""}${p.label}`.trim();
+}
+
+/** Wire numbers follow drawing order, so they stay stable as wires are added. */
+export const wireNumber = (d: Diagram, id: string) => `W${d.wires.findIndex((w) => w.id === id) + 1}`;
+
+export function wireList(d: Diagram) {
+  const net = nets(d);
+  return d.wires.map((w) => ({
+    number: wireNumber(d, w.id),
+    from: describePin(d, w.from),
+    to: describePin(d, w.to),
+    net: `N${net.get(w.from) ?? "?"}`,
+    tags: w.tags.join(" "),
+    color: w.color ?? "",
+    gauge: w.gauge ?? "",
+  }));
+}
+
+export function wireListCSV(d: Diagram) {
+  const rows = wireList(d);
+  const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  return ["Wire,From,To,Net,Tags,Color,Gauge", ...rows.map((r) => [r.number, r.from, r.to, r.net, r.tags, r.color, r.gauge].map(cell).join(","))].join("\n");
+}
+
+export function billOfMaterials(d: Diagram) {
+  const by = new Map<string, { board: BoardDef; tags: string[] }>();
+  for (const v of d.devices) {
+    const b = d.boards[v.board];
+    if (!b) continue;
+    const e = by.get(b.id) ?? { board: b, tags: [] };
+    e.tags.push(v.tag);
+    by.set(b.id, e);
+  }
+  return [...by.values()].map((e) => ({ id: e.board.id, name: e.board.name, part: e.board.partNumber ?? "", quantity: e.tags.length, tags: e.tags.join(", ") }));
+}
+
+export interface Finding { level: "warning" | "info"; message: string; items: string[] }
+export function check(d: Diagram): Finding[] {
+  const out: Finding[] = [];
+  const tags = new Map<string, string[]>();
+  for (const v of d.devices) tags.set(v.tag, [...(tags.get(v.tag) ?? []), v.id]);
+  for (const [tag, ids] of tags) if (ids.length > 1) out.push({ level: "warning", message: `Designator ${tag} is used ${ids.length} times.`, items: ids });
+  const net = nets(d);
+  const members = new Map<number, string[]>();
+  for (const [k, n] of net) members.set(n, [...(members.get(n) ?? []), k]);
+  for (const keys of members.values()) {
+    const pins = keys.map((k) => ({ k, p: endpointOf(d, k)?.pin })).filter((x) => x.p);
+    const volts = new Set(pins.map((x) => x.p!.voltage).filter(Boolean));
+    if (volts.size > 1) out.push({ level: "warning", message: `Different voltages on one net: ${[...volts].join(", ")} (${keys.map((k) => describePin(d, k)).join(" · ")}).`, items: keys.map((k) => splitKey(k).device) });
+    const types = new Set(pins.map((x) => x.p!.type));
+    if (types.has("ac") && types.has("power")) out.push({ level: "warning", message: `AC mains joined to a DC pin: ${keys.map((k) => describePin(d, k)).join(" · ")}.`, items: keys.map((k) => splitKey(k).device) });
+    if (types.has("power") && types.has("ground")) out.push({ level: "warning", message: `Supply joined to ground (short?): ${keys.map((k) => describePin(d, k)).join(" · ")}.`, items: keys.map((k) => splitKey(k).device) });
+  }
+  const broken = d.wires.filter((w) => !endpointOf(d, w.from) || !endpointOf(d, w.to));
+  if (broken.length) out.push({ level: "warning", message: `${broken.length} wire(s) point to a missing pin.`, items: broken.map((w) => w.id) });
+  const used = new Set(net.keys());
+  let open = 0;
+  for (const v of d.devices) for (const p of d.boards[v.board]?.pins ?? []) if (!used.has(pinKey(v.id, p.id)) && p.type !== "io") open++;
+  if (open) out.push({ level: "info", message: `${open} power, ground or bus pin(s) are not connected.`, items: [] });
+  return out;
+}
+
+export function isDiagram(value: unknown): value is Diagram {
+  const d = value as Diagram;
+  return !!d && d.version === 1 && Array.isArray(d.devices) && Array.isArray(d.wires) && typeof d.boards === "object" && !!d.sheet;
+}
