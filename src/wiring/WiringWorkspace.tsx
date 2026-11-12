@@ -195,6 +195,28 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
     onSaveBoard={(b) => { boardLibrary.put(b); notice(`${b.name} saved to My boards — reuse it from the Boards panel.`); }}
     onEditBoard={editBoard} />;
   const properties = pane("item"), ioList = pane("io"), sheetPane = pane("sheet"), titlePane = pane("title");
+  // Transform: where the selected device, group box or text sits on the sheet.
+  const one = selected.size === 1 ? [...selected][0] : undefined;
+  const placed = one ? (["devices", "frames", "notes"] as const).map((key) => ({ key, item: (d[key] as { id: string; x: number; y: number }[]).find((x) => x.id === one) })).find((x) => x.item) : undefined;
+  const move = (patch: { x?: number; y?: number }) => placed && onChange({ ...d, [placed.key]: (d[placed.key] as { id: string }[]).map((x) => (x.id === one ? { ...x, ...patch } : x)) });
+  const transformPane = placed?.item ? (
+    <Inspector><InspectorSection title="Position on the sheet">
+      <FieldRow label="X"><NumberField aria-label="Position X" value={placed.item.x} step={10} onValueChange={(v) => v != null && move({ x: v })} /></FieldRow>
+      <FieldRow label="Y"><NumberField aria-label="Position Y" value={placed.item.y} step={10} onValueChange={(v) => v != null && move({ y: v })} /></FieldRow>
+      <p className="io-wiring-help">Wires follow their pins. Drag on the sheet for free placement.</p>
+    </InspectorSection></Inspector>
+  ) : <Hint title="Transform" text={one ? "Wires take their shape from their pins; drag any run of a wire to move it." : "Select a device, group box or text to set its position."} />;
+  // Effects: how lines are drawn on this sheet (the same switches as the environment stack).
+  const effectsPane = (
+    <Inspector><InspectorSection title="Flow and lines">
+      <Checkbox label="Animate flow along every line" checked={animate} onChange={(e) => setAnimate(e.target.checked)} />
+      <Checkbox label="Flow arrows on every line" checked={arrows} onChange={(e) => setArrows(e.target.checked)} />
+      <Checkbox label="Wire numbers" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} />
+      <Checkbox label={`Draw jump traces as labelled stubs (${d.wires.filter((w) => w.reference).length} marked)`} checked={!!d.sheet.jumps}
+        onChange={(e) => onChange({ ...d, sheet: { ...d.sheet, jumps: e.target.checked || undefined } })} />
+      <p className="io-wiring-help">A single wire's line type, flow arrow and jump-trace mark are in Inspector. Prints and exports follow the jump-trace setting.</p>
+    </InspectorSection></Inspector>
+  );
 
   const reports = (
     <div className="io-wiring-reports">
@@ -300,7 +322,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const componentPart = <ComponentProperties pane="part" board={editing} source={source} onChange={updateBoard} libraryHome={libraryHome} />;
 
   return {
-    canvas, objects, library, properties, ioList, sheetPane, titlePane, reports, tools, viewTools, selected,
+    canvas, objects, library, properties, ioList, sheetPane, titlePane, transformPane, effectsPane, reports, tools, viewTools, selected,
     command: (id: string) => (id.startsWith("component:") ? componentCommand(id) : command(id)),
     componentTools, componentLibrary, componentEditor, componentProperties, componentPart,
   };
@@ -350,7 +372,7 @@ function BoardThumb({ b }: { b: BoardDef }) {
 }
 
 type Pane = "item" | "io" | "sheet" | "title";
-const Hint = ({ title, text }: { title: string; text: string }) => <Inspector><InspectorSection title={title}><p className="io-wiring-help">{text}</p></InspectorSection></Inspector>;
+export const Hint = ({ title, text }: { title: string; text: string }) => <Inspector><InspectorSection title={title}><p className="io-wiring-help">{text}</p></InspectorSection></Inspector>;
 
 function WiringProperties({ pane, d, selected, onChange, onEditBoard, onSaveBoard }: {
   pane: Pane; d: Diagram; selected: ReadonlySet<string>; onChange: (d: Diagram) => void; onEditBoard: (b: BoardDef) => void; onSaveBoard: (b: BoardDef) => void;

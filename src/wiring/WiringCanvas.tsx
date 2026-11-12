@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AetherIcon, FreeformCanvas, type FreeformItem } from "@aether/ui";
+import { FreeformCanvas, type FreeformItem } from "@aether/ui";
 import { DiagramSvg, type Theme } from "./DiagramSvg";
 import {
   TAGS, connect, deviceBox, devicesInFrame, endpointOf, nets, quickConnect, sheetBounds, snap, splitKey, type Diagram, type Side,
@@ -291,7 +291,6 @@ export function WiringCanvas(props: CanvasProps) {
   const rot: Record<Side, number> = { right: 0, bottom: 90, left: 180, top: 270 };
 
   const draftFrom = drag?.kind === "wire" ? drag.start : null;
-  const counts = `${d.devices.length} devices · ${d.wires.length} wires`;
   const drawing = (
     <DiagramSvg diagram={preview} theme={t}
       view={{ selected, focus, tagFilter: props.tagFilter, showNumbers: props.showNumbers, animate: props.animate, grid: props.showGrid, arrows: props.arrows, interactive: true, draft: draftFrom && drag?.kind === "wire" ? { from: draftFrom, to: drag.to } : null }}>
@@ -333,7 +332,7 @@ export function WiringCanvas(props: CanvasProps) {
   const top = (
     <div className="io-wiring-hud io-wiring-hud-top">
       <span className="io-wiring-badge">{d.sheet.title.title || "Wire diagram"}{d.sheet.title.drawing ? ` · ${d.sheet.title.drawing}` : ""}</span>
-      {infinite && legend}
+      {legend}
       <span className="io-wiring-badge" data-tone={props.findings ? "warn" : "ok"}>{props.findings ? `${props.findings} to review` : "No issues found"}</span>
     </div>
   );
@@ -348,7 +347,7 @@ export function WiringCanvas(props: CanvasProps) {
         items={(d.annotations ?? []) as FreeformItem[]} onChange={(items) => onChange({ ...d, annotations: items as Diagram["annotations"] })}
         camera={view} onCameraChange={setView}
         selection={annotationSelection} onSelectionChange={(ids) => { setAnnotationSelection(ids); if (ids.length) onSelect(new Set()); }}
-        tools={[]} tool={props.tool ?? "select"} onToolChange={props.onToolChange}
+        tools={[]} hud={false} tool={props.tool ?? "select"} onToolChange={props.onToolChange}
         contentBounds={{ x: sheet.x, y: sheet.y, width: sheet.w, height: sheet.h }}
         layer={
           <div ref={host} className="io-wiring-layer" tabIndex={0} {...pointer}>
@@ -366,15 +365,6 @@ export function WiringCanvas(props: CanvasProps) {
         <div className="io-wiring-sheet" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>{drawing}</div>
       </div>
       {top}
-      <div className="io-wiring-hud io-wiring-hud-bottom">
-        <span className="io-wiring-zoom">
-          <button type="button" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, 1 / 1.2, outer.current!))}><AetherIcon name="minus" /></button>
-          <button type="button" aria-label="Fit sheet" onClick={fit}>{Math.round(view.zoom * 100)}%</button>
-          <button type="button" aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, 1.2, outer.current!))}><AetherIcon name="plus" /></button>
-        </span>
-        {legend}
-        <span className="io-wiring-count">{counts}</span>
-      </div>
     </div>
   );
 }
@@ -383,9 +373,4 @@ function toggle(set: ReadonlySet<string>, id: string) {
   const next = new Set(set);
   if (next.has(id)) next.delete(id); else next.add(id);
   return next;
-}
-function zoomAt(v: { x: number; y: number; zoom: number }, factor: number, el: HTMLElement) {
-  const zoom = Math.min(4, Math.max(0.15, v.zoom * factor));
-  const px = el.clientWidth / 2, py = el.clientHeight / 2;
-  return { zoom, x: px - ((px - v.x) / v.zoom) * zoom, y: py - ((py - v.y) / v.zoom) * zoom };
 }

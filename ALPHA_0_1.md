@@ -53,12 +53,10 @@ My boards are saved as "My boards.aetherio" in My files (Studio Drive when hoste
 recreate earlier Affinity prints (RBC pallet training panel, JRTSWD1 tactile sensor) plus an
 ESP32 servo rig. Importing Affinity (.afassets/.afdesign) or DWG files is not supported.
 
-**Tool bar.** IO uses Aether CAD's integrated ribbon (Aether UI `0.2.0-alpha.279`): the
-workspace selector sits in the ribbon, each workspace has its own tabs (Design/Output,
-Board/Exchange, Layout/Output), and the placement toggle switches between the floating bottom
-card and the docked full-width ribbon (remembered per browser). Undo and redo are in the
-header; view toggles (fit, wire numbers, flow animation, flow arrows, grid, PCB layer) are in
-the right-side tray.
+**Tool bar.** IO uses Aether CAD's integrated ribbon: the workspace selector sits in the
+ribbon and each workspace has its own tabs (Design/Output, Board/Exchange, Layout/Output).
+Undo and redo are in the header. Placement and the view toggles now follow the standard app
+shell (below).
 
 **System workspace (new).** The `system` section of the `.aetherio` document: P&ID, block
 and data-flow diagrams on an infinite canvas (no paper; the dot grid pans and zooms without
@@ -96,17 +94,20 @@ shows a handle on every movable run. The pin stubs stay put and square elbows re
 including after the devices move. Reset route returns to the automatic route. Hop-overs keep
 clear of rounded corners, so crossings near a bend no longer draw a loop.
 
-**Bottom dock.** The reports table (wire list, parts, checks, design review; DRC and
-unrouted on the PCB) lives in the shell's bottom strip, as Aether Map's timeline does, not
-inside the canvas. The aux tray's Reports and Open files toggles switch that strip; status
-messages show in the application status bar.
-
-**Panels.** The right side holds properties and configuration in short tabs rather than one
-long scroll: Properties, IO list, Sheet and Title block on drawing sheets; Board and Part data
-in Components. The Boards library is a task window opened from the aux tray (click to place,
-or drag onto the sheet);
-Selection, Board and Design rules on the PCB. Ribbon placement follows the layout preset, as
-in Aether CAD: floating by default, and docking the ribbon docks the panels.
+**Standard app shell.** IO runs on Aether UI's locked `StandardAppShell` (UI 0.2.0-alpha.287):
+the tool bar with the workspace selector sits on top; the header's mode button switches
+floating, docked and canvas layouts. The left tray holds Comments, AI advisor (the IO agent),
+Version control, Files (this circuit's sheets, or Studio Drive) and the Objects-tree toggle.
+The right tray's five tabs follow the selection: Inspector (the selected device, wire, pour or
+text), Properties (a board's IO list; design rules on the PCB), Materials and appearance
+(sheet background, size, device view and title block; board outline and silkscreen on the
+PCB), Transform (position, rotation and board side) and Effects (flow animation, flow arrows,
+wire numbers and jump traces). The center icon tray opens the Boards library window and, on
+the PCB, Select, Route and Via; its Reports toggle opens the bottom editor with the wire list,
+parts, checks and design review (DRC and unrouted on the PCB). Fit, grid, wire numbers, flow
+animation, flow arrows, jump traces and the PCB layer view are in the environment stack beside
+it. Save state and status messages show beside the document name. Sheet legends sit along the
+top of the canvas, clear of the trays.
 
 **Agent, CLI and MCP (new).** One command API with 19 commands (inspect, checks, design review, netlist
 export, devices, wires, sheets, PCB sync/board/place/track/pour/text) drives the in-app

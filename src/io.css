@@ -710,3 +710,7 @@ textarea {
 .io-dock-reports { height: 232px; display: flex; flex-direction: column; min-height: 0; background: var(--aether-color-bg-panel); border-top: 1px solid var(--aether-color-border); }
 .io-dock-reports .io-wiring-reports { flex: 1; min-height: 0; }
 .io-dock-reports .io-bottom-scroll { flex: 1; height: auto; min-height: 0; }
+
+/* StandardAppShell fills the app column (Aether UI ≥ alpha.285). */
+.io-shell { flex: 1; min-height: 0; }
+.io-document-state { color: var(--aui-text-secondary); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }

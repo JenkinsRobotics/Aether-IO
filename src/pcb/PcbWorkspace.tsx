@@ -172,6 +172,21 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
   const set = (patch: Partial<Pcb>) => onChange({ ...pcb, ...patch });
   const setZone = (patch: Partial<Zone>) => set({ zones: zones.map((z) => (z.id === selected ? { ...z, ...patch } : z)) });
   const setText = (patch: Partial<SilkText>) => set({ texts: texts.map((t) => (t.id === selected ? { ...t, ...patch } : t)) });
+  // Transform: where the selected footprint or silkscreen text sits, and which way it faces.
+  const partSel = pcb.parts.find((p) => p.id === selected), placedSel = partSel ?? text;
+  const place = (patch: { x?: number; y?: number }) => partSel ? set({ parts: pcb.parts.map((p) => (p.id === selected ? { ...p, ...patch } : p)) }) : setText(patch);
+  const transformPane = placedSel ? (
+    <Inspector><InspectorSection title={partSel ? `${partSel.ref} placement` : "Text placement"}>
+      <FieldRow label="X"><NumberField aria-label="Position X" value={placedSel.x} step={GRID} unit="mm" onValueChange={(v) => v != null && place({ x: v })} /></FieldRow>
+      <FieldRow label="Y"><NumberField aria-label="Position Y" value={placedSel.y} step={GRID} unit="mm" onValueChange={(v) => v != null && place({ y: v })} /></FieldRow>
+      <FieldRow label="Rotation"><span>{placedSel.rot}°</span></FieldRow>
+      {partSel && <FieldRow label="Side"><span>{partSel.side === "bottom" ? "Bottom (mirrored)" : "Top"}</span></FieldRow>}
+      <InspectorActions>
+        <Button onClick={rotateSelected}><AetherIcon name="rotate" /> Rotate 90°</Button>
+        {partSel && <Button onClick={flipSelected}><AetherIcon name="flip-horizontal" /> Flip side</Button>}
+      </InspectorActions>
+    </InspectorSection></Inspector>
+  ) : <Inspector><InspectorSection title="Transform"><p className="io-wiring-help">Select a footprint or silkscreen text to set its position, rotation and side. R rotates and F flips on the board too.</p></InspectorSection></Inspector>;
   // Short tabs instead of one long scroll: the selection, the board, the rules.
   const properties = (
     <Inspector>
@@ -258,7 +273,7 @@ export function usePcbWorkspace({ pcb: stored, schematic, active, name, onChange
       </div>
     </div>
   );
-  return { canvas, objects, properties, boardPane, rulesPane, reports, tools, viewTools, command };
+  return { canvas, objects, properties, boardPane, rulesPane, transformPane, reports, tools, viewTools, command };
 }
 
 function Finding({ v, onSelect }: { v: Violation; onSelect: () => void }) {
@@ -555,18 +570,12 @@ function PcbCanvas({ pcb, schematic, pads, rats, violations, mode, layer, select
       </div>
       <div className="io-wiring-hud io-wiring-hud-top">
         <span className="io-wiring-badge">{w} × {h} mm · 2 layers · active {layer === "F.Cu" ? "top" : "bottom"}</span>
-        <span className="io-wiring-badge" data-tone={violations.length ? "warn" : "ok"}>{violations.length ? `${violations.length} DRC error${violations.length === 1 ? "" : "s"}` : `${rats.length} unrouted`}</span>
-      </div>
-      <div className="io-wiring-hud io-wiring-hud-bottom">
-        <span className="io-wiring-zoom">
-          <button type="button" aria-label="Fit board" onClick={doFit}>{Math.round(view.zoom * 100)}%</button>
-        </span>
         <span className="io-wiring-legend" aria-hidden>
           <span><i style={{ background: COLORS.fcu }} />Top copper</span><span><i style={{ background: COLORS.bcu }} />Bottom copper</span>
           <span><i style={{ background: COLORS.pad }} />Pads</span><span><i style={{ background: COLORS.rats }} />Ratsnest</span>
           <span className="io-wiring-legend-note">grid {GRID} mm</span>
         </span>
-        <span className="io-wiring-count">{pcb.parts.length} footprints · {pcb.tracks.length} tracks · {pcb.vias.length} vias · {(pcb.zones ?? []).length} pours</span>
+        <span className="io-wiring-badge" data-tone={violations.length ? "warn" : "ok"}>{violations.length ? `${violations.length} DRC error${violations.length === 1 ? "" : "s"}` : `${rats.length} unrouted`}</span>
       </div>
     </div>
   );

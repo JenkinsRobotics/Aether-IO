@@ -14,7 +14,7 @@
     "@aether/files": "file:vendor/aether-files-0.1.0-alpha.2.tgz",
     "@aether/protocol": "file:vendor/aether-protocol-0.1.0-alpha.12.tgz",
     "@aether/session": "file:vendor/aether-session-0.2.0-alpha.192.home.6.tgz",
-    "@aether/ui": "file:vendor/aether-ui-0.2.0-alpha.279.tgz",
+    "@aether/ui": "file:vendor/aether-ui-0.2.0-alpha.287.tgz",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
