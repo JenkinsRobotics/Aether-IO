@@ -335,22 +335,22 @@ export default function App() {
     );
   const objects = componentsOn ? wiring.componentLibrary : wiringOn ? wiring.objects : pcbOn ? pcbWs.objects
     : <IOObjects project={project} selected={selected} setSelected={setSelected} place={place} command={command} />;
-  const none = (title: string, text: string) => <Hint title={title} text={text} />;
+  const none = (text: string) => <Hint text={text} />;
   const objectTabs = pcbOn ? {
     inspector: pcbWs.properties, properties: pcbWs.rulesPane, appearance: pcbWs.boardPane, transform: pcbWs.transformPane,
-    effects: none("Effects", "PCB layout has no display effects. The copper layer you view and Fit board are in the environment stack beside the center tray."),
+    effects: none("PCB layout has no display effects. The copper layer you view and Fit board are in the environment stack beside the center tray."),
   } : componentsOn ? {
     inspector: wiring.componentProperties, properties: wiring.componentPart,
-    appearance: none("Appearance", "A board's card follows the sheet's theme; set its category colour in Inspector."),
-    transform: none("Transform", "Boards are placed and moved on the Wiring, Schematic and System sheets."),
-    effects: none("Effects", "Flow animation and arrows are set per sheet, in the sheet's Effects tab."),
+    appearance: none("A board's card follows the sheet's theme; set its category colour in Inspector."),
+    transform: none("Boards are placed and moved on the Wiring, Schematic and System sheets."),
+    effects: none("Flow animation and arrows are set per sheet, in the sheet's Effects tab."),
   } : wiringOn ? {
     inspector: wiring.properties, properties: wiring.ioList, appearance: <>{wiring.sheetPane}{wiring.titlePane}</>,
     transform: wiring.transformPane, effects: wiring.effectsPane,
   } : {
     inspector: <IOProperties project={project} selected={selected} change={change} command={command} />,
-    properties: none("Properties", "This workspace keeps its settings in the page itself."),
-    appearance: none("Appearance", "Nothing to style here."), transform: none("Transform", "Nothing to place here."), effects: none("Effects", "Nothing to animate here."),
+    properties: none("This workspace keeps its settings in the page itself."),
+    appearance: none("Nothing to style here."), transform: none("Nothing to place here."), effects: none("Nothing to animate here."),
   };
   const toolbarTabs = ribbonTabs;
   const searchCommands = [
@@ -387,6 +387,7 @@ export default function App() {
         files={{ local: { label: "This circuit", icon: <AetherIcon name="file-circuit" />, content: <DocumentTabBrowser title="Circuit contents" rootLabel={`${project.name}.aetherio`} label="Sheets"
             tabs={sheets.map((sheet) => ({ id: sheet.id, label: sheet.label, detail: `Aether IO · ${sheet.label}`, icon: <AetherIcon name="file-circuit" />, current: workspace === sheet.id, onSelect: () => setWorkspace(sheet.id) }))}
             onAdd={() => setCreatingDocument(true)} onReorder={() => {}} onDetach={() => {}} /> }, drive }}
+        selection={wiringOn && !componentsOn && !pcbOn && wiring.selectionName ? { name: wiring.selectionName } : undefined}
         objectTabs={objectTabs}
         centerTray={{ onAction: run,
           tools: centerTools.map((x) => ({ id: x.id, label: x.label, icon: <AetherIcon name={x.icon} />, pressed: x.active === undefined ? undefined : !!x.active })),

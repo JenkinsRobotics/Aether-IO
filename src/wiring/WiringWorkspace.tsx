@@ -205,7 +205,7 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
       <FieldRow label="Y"><NumberField aria-label="Position Y" value={placed.item.y} step={10} onValueChange={(v) => v != null && move({ y: v })} /></FieldRow>
       <p className="io-wiring-help">Wires follow their pins. Drag on the sheet for free placement.</p>
     </InspectorSection></Inspector>
-  ) : <Hint title="Transform" text={one ? "Wires take their shape from their pins; drag any run of a wire to move it." : "Select a device, group box or text to set its position."} />;
+  ) : <Hint text={one ? "Wires take their shape from their pins; drag any run of a wire to move it." : "Select a device, group box or text to set its position."} />;
   // Effects: how lines are drawn on this sheet (the same switches as the environment stack).
   const effectsPane = (
     <Inspector><InspectorSection title="Flow and lines">
@@ -321,8 +321,12 @@ export function useWiringWorkspace({ diagram, blank, sheetKey, name, onChange, n
   const componentProperties = <ComponentProperties pane="board" board={editing} source={source} onChange={updateBoard} libraryHome={libraryHome} />;
   const componentPart = <ComponentProperties pane="part" board={editing} source={source} onChange={updateBoard} libraryHome={libraryHome} />;
 
+  // The right tray's header: the one selected device by designator and title, or how many are selected.
+  const pickedDevice = one ? d.devices.find((v) => v.id === one) : undefined;
+  const selectionName = pickedDevice ? [pickedDevice.tag, pickedDevice.title].filter(Boolean).join(" · ") : selected.size > 1 ? `${selected.size} selected` : undefined;
+
   return {
-    canvas, objects, library, properties, ioList, sheetPane, titlePane, transformPane, effectsPane, reports, tools, viewTools, selected,
+    canvas, objects, library, properties, ioList, sheetPane, titlePane, transformPane, effectsPane, reports, tools, viewTools, selected, selectionName,
     command: (id: string) => (id.startsWith("component:") ? componentCommand(id) : command(id)),
     componentTools, componentLibrary, componentEditor, componentProperties, componentPart,
   };
@@ -372,7 +376,8 @@ function BoardThumb({ b }: { b: BoardDef }) {
 }
 
 type Pane = "item" | "io" | "sheet" | "title";
-export const Hint = ({ title, text }: { title: string; text: string }) => <Inspector><InspectorSection title={title}><p className="io-wiring-help">{text}</p></InspectorSection></Inspector>;
+/** An object tab with nothing for this selection: one line under the shell's header. */
+export const Hint = ({ text }: { text: string }) => <p className="io-wiring-help">{text}</p>;
 
 function WiringProperties({ pane, d, selected, onChange, onEditBoard, onSaveBoard }: {
   pane: Pane; d: Diagram; selected: ReadonlySet<string>; onChange: (d: Diagram) => void; onEditBoard: (b: BoardDef) => void; onSaveBoard: (b: BoardDef) => void;
@@ -390,7 +395,7 @@ function WiringProperties({ pane, d, selected, onChange, onEditBoard, onSaveBoar
   if (pane === "io") {
     const b = device && d.boards[device.board];
     if (device && b?.style === "block") return <Inspector><DeviceIO d={d} deviceId={device.id} board={b} onChange={onChange} onSaveBoard={onSaveBoard} onEditBoard={onEditBoard} /></Inspector>;
-    return <Hint title="IO list" text={device ? "Standard symbols have fixed terminals; select a board to edit its IO list." : "Select a board on the sheet to edit its IO list here. The card grows and shrinks with the pin count."} />;
+    return <Hint text={device ? "Standard symbols have fixed terminals; select a board to edit its IO list." : "Select a board on the sheet to edit its IO list here. The card grows and shrinks with the pin count."} />;
   }
   if (pane === "title") return (
     <Inspector><InspectorSection title="Title block">
@@ -489,8 +494,8 @@ function WiringProperties({ pane, d, selected, onChange, onEditBoard, onSaveBoar
       <FieldRow label="Size"><NumberField aria-label="Text size" value={note.size} min={6} max={72} unit="pt" onValueChange={(v) => v && set("notes", note.id, { size: v })} /></FieldRow>
     </InspectorSection></Inspector>
   );
-  if (ids.length > 1) return <Hint title={`${ids.length} selected`} text="Drag any of them to move together. Delete removes them and their wires." />;
-  return <Hint title="Nothing selected" text="Select a device, wire, group box or text to edit it here. Sheet settings and the title block have their own tabs." />;
+  if (ids.length > 1) return <Hint text={`${ids.length} selected. Drag any of them to move together. Delete removes them and their wires.`} />;
+  return <Hint text="Select a device, wire, group box or text to edit it here. Sheet settings and the title block have their own tabs." />;
 }
 
 const GLYPHS: { value: Glyph | ""; label: string }[] = [
@@ -544,7 +549,7 @@ function ViewPreview({ board, view, label, hint, theme: t }: { board: BoardDef; 
 }
 
 function ComponentProperties({ pane, board, source, onChange, libraryHome }: { pane: "board" | "part"; board?: BoardDef; source: string | null; onChange: (b: BoardDef) => void; libraryHome: string }) {
-  if (!board || board.style !== "block") return <Hint title={pane === "part" ? "Part data" : "Board"} text="Select a board in the library." />;
+  if (!board || board.style !== "block") return <Hint text="Select a board in the library." />;
   const meta = { id: board.id, name: board.name, category: board.category, partNumber: board.partNumber, width: board.width, glyph: board.glyph };
   const relayout = (patch: Partial<typeof meta>) => onChange(layoutBoard({ ...meta, ...patch }, rowsFrom(board)));
   if (pane === "part") return (
