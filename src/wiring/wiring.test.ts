@@ -277,7 +277,7 @@ test("a wire whose straight run would pass behind a device routes around it", as
 
 test("routing the densest example stays fast", async () => {
   const { EXAMPLES } = await import("./examples");
-  const d = EXAMPLES.find((e) => e.id === "training-panel")!.make();
+  const d = EXAMPLES.find((e) => e.id === "manufacturing-cell")!.make();
   const t0 = performance.now();
   for (let i = 0; i < 5; i++) routeAll(d);
   expect((performance.now() - t0) / 5).toBeLessThan(60);

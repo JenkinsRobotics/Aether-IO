@@ -1,5 +1,5 @@
-// Built-in examples. The first two recreate Jonathan's printed Affinity wire diagrams
-// (RBC training panel, Jenkins Robotics tactile sensor) as live, editable documents.
+// Built-in examples: live, editable documents. The first is a made-up manufacturing cell;
+// the tactile sensor recreates a printed Jenkins Robotics wire diagram.
 import { BUILT_IN } from "./library";
 import { block, emptyDiagram, type BoardDef, type Diagram, type SheetSize, type Wire } from "./model";
 
@@ -31,36 +31,36 @@ function builder(size: SheetSize, theme: string, title: Partial<Diagram["sheet"]
   return { d, add, wire };
 }
 
-// Wire colours follow the legend on the original print: +24 VDC brown, 0 V blue, 120 VAC black / white.
-function trainingPanel(): Diagram {
+// Wire colours follow the sheet's legend: +24 VDC brown, 0 V blue, 120 VAC black / white.
+function manufacturingCell(): Diagram {
   const { d, add, wire } = builder("tabloid", "paper", {
-    company: "RBC", title: "Pallet training wire diagram", drawing: "RWD-TRAIN-01", revision: "A",
-    designedBy: "J. Jenkins", approvedBy: "", date: "2018-11-26", sheet: "1 / 1",
+    company: "DEMO MANUFACTURING", title: "Conveyor pick-and-place cell", drawing: "DEMO-CELL-01", revision: "A",
+    designedBy: "Aether IO", approvedBy: "", date: "2026-01-01", sheet: "1 / 1",
   });
-  const rc = add("robot-controller", 70, 50, "RC1", { title: "Fanuc LR Mate robot controller" });
+  const rc = add("robot-controller", 70, 50, "RC1", { title: "Pick-and-place robot controller" });
   const cpl = add("wago-750-352", 640, 50, "A1", { title: "WAGO 750-352 EtherNet/IP" });
   const pwr = add("wago-750-602", 640, 170, "A2", { title: "WAGO 750-602 Power Dist" });
   const end = add("wago-750-600", 1000, 170, "A5", { title: "WAGO 750-600 END" });
-  const di = add("wago-750-1405", 640, 360, "A3", { title: "WAGO 750-1405 16-IN (PNP)", note: "*Pallet inputs to robot" });
-  const dout = add("wago-750-1504", 1000, 360, "A4", { title: "WAGO 750-1504 16-OUT (PNP)", note: "*Pallet outputs from robot" });
-  const mach = add("wago-750-352", 1330, 50, "A10", { title: "Machine WAGO 750-352", note: "IP 192.168.1.1" });
+  const di = add("wago-750-1405", 640, 360, "A3", { title: "WAGO 750-1405 16-IN (PNP)", note: "*Cell inputs to robot" });
+  const dout = add("wago-750-1504", 1000, 360, "A4", { title: "WAGO 750-1504 16-OUT (PNP)", note: "*Cell outputs from robot" });
+  const mach = add("wago-750-352", 1330, 50, "A10", { title: "Conveyor WAGO 750-352", note: "Conveyor line I/O" });
 
-  const s1 = add("sensor-pnp", 150, 230, "B1", { title: "Sensor 1 · laser" });
-  const s2 = add("sensor-npn", 150, 330, "B2", { title: "Sensor 2" });
-  const sw1 = add("pb-nc", 330, 440, "S1", { title: "Switch 1 · push NC" });
-  const sw2 = add("pb-no", 330, 510, "S2", { title: "Switch 2 · push NO" });
-  const sw3 = add("toggle-no", 330, 580, "S3", { title: "Switch 3 · toggle NO" });
-  const sw4 = add("contact-nc", 330, 650, "S4", { title: "Switch 4 · toggle NC" });
+  const s1 = add("sensor-pnp", 150, 230, "B1", { title: "Part at pick · laser" });
+  const s2 = add("sensor-npn", 150, 330, "B2", { title: "Part at place" });
+  const sw1 = add("pb-nc", 330, 440, "S1", { title: "Cycle stop · push NC" });
+  const sw2 = add("pb-no", 330, 510, "S2", { title: "Cycle start · push NO" });
+  const sw3 = add("toggle-no", 330, 580, "S3", { title: "Auto / manual · toggle NO" });
+  const sw4 = add("contact-nc", 330, 650, "S4", { title: "Guard door · NC" });
 
-  const k1 = add("relay-spdt-24", 1390, 330, "K1", { title: "Relay 1 · 24 V 6 A" });
-  const k2 = add("relay-spdt-24", 1390, 470, "K2", { title: "Relay 2 · 24 V 6 A" });
+  const k1 = add("relay-spdt-24", 1390, 330, "K1", { title: "Conveyor run · 24 V 6 A" });
+  const k2 = add("relay-spdt-24", 1390, 470, "K2", { title: "Gripper valve · 24 V 6 A" });
   const stack = add("stacklight-5", 1390, 610, "H1", { title: "Stack light" });
 
-  d.frames.push({ id: "f-power", x: 40, y: 720, w: 900, h: 230, label: "PALLET POWER · 120 VAC 1-PHASE + G" });
+  d.frames.push({ id: "f-power", x: 40, y: 720, w: 900, h: 230, label: "CELL POWER · 120 VAC 1-PHASE + G" });
   const outlet = add("outlet", 80, 800, "X1", { title: "NEMA 5-15 outlet" });
   const brk = add("breaker", 230, 800, "Q1", { title: "20 A breaker" });
   const disc = add("toggle-no", 380, 800, "Q2", { title: "Disconnect switch" });
-  const psu = add("psu-24vdc", 560, 760, "G1", { title: "Keyence MS2H50 24 VDC" });
+  const psu = add("psu-24vdc", 560, 760, "G1", { title: "24 VDC power supply" });
   const pe = add("ground", 800, 880, "PE1");
   const pe2 = add("ground", 560, 900, "PE2");
 
@@ -227,7 +227,7 @@ function coolingLoop(): Diagram {
 }
 
 export const EXAMPLES: { id: string; name: string; tagline: string; description: string; make: () => Diagram; section?: "diagram" | "system" }[] = [
-  { id: "training-panel", name: "RBC pallet training panel", tagline: "Wire diagram example · WAGO IO panel", description: "Recreated from RWD training print: robot controller, WAGO EtherNet/IP IO, sensors, switches, relays, stack light and 120 VAC supply.", make: trainingPanel },
+  { id: "manufacturing-cell", name: "Conveyor pick-and-place cell", tagline: "Wire diagram example · manufacturing", description: "A demo manufacturing cell: robot controller, WAGO EtherNet/IP IO, part sensors, operator switches, relays, stack light and 120 VAC supply.", make: manufacturingCell },
   { id: "tactile-sensor", name: "Tactile sensor (Arduino Nano)", tagline: "Wire diagram example · sensors", description: "Recreated from the Jenkins Robotics JRTSWD1 print: NeoPixel ring, OLED, FSR, thermistor and Hall sensor.", make: tactileSensor },
   { id: "servo-rig", name: "ESP32 head servo rig", tagline: "Wire diagram example · servos", description: "ESP32 driving a PCA9685 and six servos on a 5 V rail, in the node-grid look.", make: servoRig },
   { id: "avatar-flow", name: "Avatar data flow", tagline: "System example · data flow", description: "Microphone to speech-to-text, language model, text-to-speech, animation and servos, as flow nodes with data links on an infinite canvas.", make: avatarFlow, section: "system" },

@@ -209,7 +209,7 @@ function SheetFrame({ d, t }: { d: Diagram; t: Theme }) {
   const s = SHEETS[d.sheet.size], m = 16, h = 64, y = s.h - m - h, w = s.w - 2 * m;
   const tb = d.sheet.title;
   const stroke = t.sheet ? t.sheetStroke : t.sheetStroke;
-  // Columns, as on the RBC and Jenkins Robotics prints.
+  // Columns, as on printed wire diagrams.
   const cols: [number, string, string][] = [
     [0.34, "Title", tb.title], [0.12, "Drawing no.", tb.drawing], [0.07, "Rev", tb.revision],
     [0.12, "Designed by", tb.designedBy], [0.12, "Approved by", tb.approvedBy], [0.1, "Date", tb.date], [0.08, "Sheet", tb.sheet],

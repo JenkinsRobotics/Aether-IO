@@ -2,7 +2,7 @@
   "schema": 1,
   "app": "io",
   "entry": "runner.mjs",
-  "sha256": "a352d2b13d50429408cd89776ef1beb0c10c8d5556d8bbbab789279cee1274ad",
+  "sha256": "2fbdae4ed03497da1a13f57915b0dfaee59a12cec5b022c5262ab8e127d151be",
   "commands": [
     {
       "id": "io.document.inspect",

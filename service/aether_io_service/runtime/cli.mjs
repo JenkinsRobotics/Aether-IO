@@ -2128,7 +2128,7 @@ const BUILT_IN = [
   ),
   block("servo", "Hobby servo", "Motion", ["GND", "V+ 5V", "SIG"], [], { width: 140 }),
   symbolBoard("dc-motor", "DC motor", "Motion", "motor", ["M+", "M−"]),
-  // PLC and industrial IO (WAGO 750 series as drawn on RBC prints)
+  // PLC and industrial IO (WAGO 750 series as drawn on panel prints)
   block(
     "wago-750-352",
     "WAGO 750-352 EtherNet/IP",
